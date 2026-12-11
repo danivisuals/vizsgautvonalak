@@ -414,7 +414,7 @@ dialog::backdrop { background: rgba(10, 15, 22, .5); }
       editing for ordinary updates.
    ===================================================================== */
 
-const DATA_VERSION = 2;   // raise by 1 to force every device to look routes up again
+const DATA_VERSION = 3;   // raise by 1 to force every device to look routes up again
 
 // One block per exam region. Route IDs must be unique across all regions.
 //   box:   lookups only search inside it (south, west, north, east); kept generous on purpose
@@ -618,9 +618,15 @@ function dist(a, b) {
   return Math.sqrt(x * x + y * y) * 6371000;
 }
 
+// Local flat projection in metres, shared by every road of one lookup so distances compare.
+const projector = lat0 => { const k = Math.cos(lat0 * Math.PI / 180) * 111320; return p => [p[1] * k, p[0] * 110574]; };
+const CELL = 100;                                   // grid cell size in metres
+const cellKey = (cx, cy) => cx * 1048576 + (cy + 524288);
+let compUid = 0;
+
 // Groups ways that share nodes into connected stretches. Ends closer than `joinGap`
 // metres are joined too, so a street split by a small square still counts as one.
-function buildComponents(ways, joinGap = 60) {
+function buildComponents(ways, proj, joinGap = 60) {
   const coord = new Map(), adj = new Map(), parent = new Map();
   const find = x => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
   const union = (a, b) => { a = find(a); b = find(b); if (a !== b) parent.set(a, b); };
@@ -651,41 +657,101 @@ function buildComponents(ways, joinGap = 60) {
     groups.get(r).push(id);
   }
   return [...groups.values()].map(ids => {
-    let s = 90, w = 180, n = -90, e = -180;
-    for (const id of ids) { const p = coord.get(id); s = Math.min(s, p[0]); n = Math.max(n, p[0]); w = Math.min(w, p[1]); e = Math.max(e, p[1]); }
-    return { ids, idSet: new Set(ids), coord, adj, bb: { s, w, n, e } };
+    const n = ids.length, X = new Float64Array(n), Y = new Float64Array(n);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const [x, y] = proj(coord.get(ids[i]));
+      X[i] = x; Y[i] = y;
+      if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    return { uid: ++compUid, ids, idSet: new Set(ids), coord, adj, proj, X, Y, minX, maxX, minY, maxY, grid: null };
   });
 }
 
+function nearestIndex(c, x, y) {
+  let bi = 0, bd = Infinity;
+  for (let i = 0; i < c.X.length; i++) { const dx = c.X[i] - x, dy = c.Y[i] - y, d = dx * dx + dy * dy; if (d < bd) { bd = d; bi = i; } }
+  return { i: bi, d2: bd };
+}
+
 function nearestNode(comp, pt) {
-  let best = { id: null, d: Infinity };
-  for (const id of comp.ids) {
-    const d = dist(pt, comp.coord.get(id));
-    if (d < best.d) best = { id, d };
+  const [x, y] = comp.proj(pt);
+  const r = nearestIndex(comp, x, y);
+  return { id: comp.ids[r.i], d: Math.sqrt(r.d2) };
+}
+
+function gridOf(c) {
+  if (c.grid) return c.grid;
+  const g = new Map();
+  for (let i = 0; i < c.X.length; i++) {
+    const k = cellKey(Math.floor(c.X[i] / CELL), Math.floor(c.Y[i] / CELL));
+    let a = g.get(k);
+    if (!a) g.set(k, (a = []));
+    a.push(i);
   }
-  return best;
+  return (c.grid = g);
 }
 
-function bbGap(a, b) {
-  const lat = Math.max(0, a.s - b.n, b.s - a.n);
-  const lon = Math.max(0, a.w - b.e, b.w - a.e);
-  return dist([0, 0], [lat, lon * Math.cos(((a.s + a.n) / 2) * Math.PI / 180)]);
-}
-
-function compDistance(a, b) {
-  const shared = [];
-  for (const id of a.ids) if (b.idSet.has(id)) shared.push(id);
-  if (shared.length) return { d: 0, shared, a: shared[0], b: shared[0] };
-  const best = { d: Infinity, shared, a: null, b: null };
-  if (bbGap(a.bb, b.bb) > 30000) return Object.assign(best, { d: bbGap(a.bb, b.bb) });
-  for (const ia of a.ids) {
-    const pa = a.coord.get(ia);
-    for (const ib of b.ids) {
-      const d = dist(pa, b.coord.get(ib));
-      if (d < best.d) { best.d = d; best.a = ia; best.b = ib; }
+// Nearest node of `c` to (x, y), searching outward cell ring by cell ring, never beyond `bound` metres.
+function nearestInGrid(c, x, y, bound) {
+  const g = gridOf(c), cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
+  let bi = -1, bd2 = bound * bound;
+  const rMax = Math.ceil(bound / CELL) + 1;
+  for (let r = 0; r <= rMax; r++) {
+    if (r > 0) { const inner = (r - 1) * CELL; if (inner * inner >= bd2) break; }
+    for (let dx = -r; dx <= r; dx++) {
+      const edge = dx === -r || dx === r;
+      for (let dy = -r; dy <= r; dy += (edge || r === 0) ? 1 : 2 * r) {
+        const cell = g.get(cellKey(cx + dx, cy + dy));
+        if (cell) for (const i of cell) { const ex = c.X[i] - x, ey = c.Y[i] - y, d2 = ex * ex + ey * ey; if (d2 < bd2) { bd2 = d2; bi = i; } }
+      }
     }
   }
-  return best;
+  return { i: bi, d2: bd2 };
+}
+
+// Closest pair of nodes between two stretches (or the nodes they share).
+function compDistanceRaw(a, b) {
+  const [small, large] = a.ids.length <= b.ids.length ? [a, b] : [b, a];
+  const shared = [];
+  for (const id of small.ids) if (large.idSet.has(id)) shared.push(id);
+  if (shared.length) return { d: 0, shared, a: shared[0], b: shared[0] };
+  // Coarse pass on at most ~120 x 120 sampled nodes gives an upper bound.
+  const sa = Math.max(1, Math.floor(a.X.length / 120)), sb = Math.max(1, Math.floor(b.X.length / 120));
+  let ia = 0, ib = 0, bd2 = Infinity;
+  for (let i = 0; i < a.X.length; i += sa) for (let j = 0; j < b.X.length; j += sb) {
+    const dx = a.X[i] - b.X[j], dy = a.Y[i] - b.Y[j], d2 = dx * dx + dy * dy;
+    if (d2 < bd2) { bd2 = d2; ia = i; ib = j; }
+  }
+  const gx = Math.max(0, a.minX - b.maxX, b.minX - a.maxX), gy = Math.max(0, a.minY - b.maxY, b.minY - a.maxY);
+  if (Math.hypot(gx, gy) > 2000) {
+    // Far apart: refine the sampled pair with two exact nearest-node passes.
+    ib = nearestIndex(b, a.X[ia], a.Y[ia]).i;
+    ia = nearestIndex(a, b.X[ib], b.Y[ib]).i;
+    const q = nearestIndex(b, a.X[ia], a.Y[ia]); ib = q.i;
+    return { d: Math.sqrt(q.d2), shared, a: a.ids[ia], b: b.ids[ib] };
+  }
+  // Close together: exact answer, using the larger stretch's grid and the bound found above.
+  let bound = Math.sqrt(bd2) + 1, best = { s: -1, l: -1, d2: Infinity };
+  for (let i = 0; i < small.X.length; i++) {
+    const q = nearestInGrid(large, small.X[i], small.Y[i], bound);
+    if (q.i >= 0 && q.d2 < best.d2) { best = { s: i, l: q.i, d2: q.d2 }; bound = Math.sqrt(q.d2) + 1e-6; }
+  }
+  if (best.s < 0) return { d: Math.sqrt(bd2), shared, a: a.ids[ia], b: b.ids[ib] };
+  const sId = small.ids[best.s], lId = large.ids[best.l];
+  return small === a ? { d: Math.sqrt(best.d2), shared, a: sId, b: lId } : { d: Math.sqrt(best.d2), shared, a: lId, b: sId };
+}
+
+const cdMemo = new Map();
+function compDistance(a, b) {
+  const key = a.uid < b.uid ? `${a.uid}:${b.uid}` : `${b.uid}:${a.uid}`;
+  let r = cdMemo.get(key);
+  if (!r) {
+    if (cdMemo.size > 20000) cdMemo.clear();
+    r = Object.assign(compDistanceRaw(a, b), { first: a.uid });
+    cdMemo.set(key, r);
+  }
+  return r.first === a.uid ? r : { d: r.d, shared: r.shared, a: r.b, b: r.a, first: a.uid };
 }
 
 function shortestPath(comp, from, to) {
@@ -844,24 +910,51 @@ const EXCLUDED = '^(footway|cycleway|path|steps|pedestrian|track|bridleway|const
 const qlStr = s => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 const uniq = a => [...new Set(a)];
 
-async function fetchRoads(entries, b) {
-  const names = [], refs = [];
-  for (const d of entries) {
-    if (d.kind === 'road') { if (d.roads) names.push(...d.roads.map(escapeRe)); else names.push(d.pattern.slice(1, -1)); }
+async function fetchRoads(defs, b) {
+  const names = [], patterns = [], refs = [];
+  for (const d of defs) {
+    if (d.kind === 'road') { if (d.roads) names.push(...d.roads); else patterns.push(d.pattern.slice(1, -1)); }
     if (d.kind === 'ref') refs.push(escapeRe(d.ref));
   }
-  if (!names.length && !refs.length) return [];
-  const bb = `${b.s},${b.w},${b.n},${b.e}`;
-  const parts = [];
-  if (names.length) parts.push(`way["highway"]["highway"!~"${EXCLUDED}"]["name"~"${qlStr('^(' + uniq(names).join('|') + ')$')}"](${bb});`);
-  if (refs.length) parts.push(`way["highway"~"^(motorway|trunk|primary)$"]["ref"~"${qlStr('(^|;)(' + uniq(refs).join('|') + ')(;|$)')}"](${bb});`);
-  const q = `[out:json][timeout:60];(${parts.join('')});out geom;`;
+  if (!names.length && !patterns.length && !refs.length) return [];
+  const hw = `["highway"]["highway"!~"${EXCLUDED}"]`;
+  const parts = uniq(names).map(n => `way["name"="${qlStr(n)}"]${hw};`);   // exact names use Overpass's tag index
+  if (patterns.length) parts.push(`way["name"~"${qlStr('^(' + uniq(patterns).join('|') + ')$')}"]${hw};`);
+  if (refs.length) parts.push(`way["highway"~"^(motorway|trunk|primary)$"]["ref"~"${qlStr('(^|;)(' + uniq(refs).join('|') + ')(;|$)')}"];`);
+  const q = `[out:json][timeout:90][bbox:${b.s},${b.w},${b.n},${b.e}];(${parts.join('')});out geom;`;
   const res = await callService('overpass', SERVICES.overpass, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
     body: 'data=' + encodeURIComponent(q)
-  }, 80000);
-  return (res.elements || []).filter(e => e.type === 'way' && Array.isArray(e.geometry));
+  }, 100000);
+  return (res.elements || []).filter(e => e.type === 'way' && Array.isArray(e.geometry))
+    .map(w => ({ nodes: w.nodes, geometry: w.geometry, tags: { name: w.tags && w.tags.name, ref: w.tags && w.tags.ref } }));
+}
+
+// Every road named anywhere in a region is fetched once, in one request, and kept on the device.
+const packWays = ways => ways.map(w => ({ n: w.nodes, g: w.geometry.flatMap(p => p ? [Math.round(p.lat * 1e6) / 1e6, Math.round(p.lon * 1e6) / 1e6] : [null, null]), t: w.tags }));
+const unpackWays = packed => packed.map(w => { const geometry = []; for (let i = 0; i < w.g.length; i += 2) geometry.push(w.g[i] === null ? null : { lat: w.g[i], lon: w.g[i + 1] }); return { nodes: w.n, geometry, tags: w.t }; });
+const roadCache = new Map();
+function regionRoadDefs(region) {
+  const seen = new Map();
+  for (const r of region.routes) for (const l of parseRoute(r.text).labels) { const d = describe(l); if (d.kind !== 'place' && !seen.has(d.key)) seen.set(d.key, d); }
+  return [...seen.values()];
+}
+function regionRoads(region) {
+  if (roadCache.has(region)) return roadCache.get(region);
+  const defs = regionRoadDefs(region);
+  const sig = hash(JSON.stringify({ v: DATA_VERSION, b: region.box, n: defs.map(d => d.roads || d.pattern || d.ref) }));
+  const key = 'cer:roads:' + region.name;
+  const p = (async () => {
+    const hit = store.get(key);
+    if (hit && hit.sig === sig) return unpackWays(hit.ways);
+    const ways = await fetchRoads(defs, region.box);
+    store.set(key, { sig, ways: packWays(ways) });   // too big for this device's storage: kept in memory only
+    return ways;
+  })();
+  roadCache.set(region, p);
+  p.catch(() => roadCache.delete(region));
+  return p;
 }
 
 // Returns the matching ways and the name that matched (for lists of alternative names).
@@ -879,12 +972,21 @@ function waysFor(d, ways) {
   return { ways: found, used: found.length ? found[0].tags.name : d.title };
 }
 
-async function osrm(a, b) {
-  const url = `${SERVICES.osrm}/route/v1/driving/${a[1].toFixed(6)},${a[0].toFixed(6)};${b[1].toFixed(6)},${b[0].toFixed(6)}` +
-    `?alternatives=true&overview=full&geometries=geojson`;
-  const res = await callService('osrm', url);
+async function osrmRoute(points, alternatives) {
+  const coords = points.map(p => `${p[1].toFixed(6)},${p[0].toFixed(6)}`).join(';');
+  const opts = alternatives ? 'alternatives=true&overview=full&geometries=geojson' : 'overview=false&steps=true&geometries=geojson';
+  const res = await callService('osrm', `${SERVICES.osrm}/route/v1/driving/${coords}?${opts}`);
   if (!res || res.code !== 'Ok' || !res.routes || !res.routes.length) throw new ServiceError('osrm', 'no route');
-  return res.routes.map(r => ({ line: r.geometry.coordinates.map(c => [c[1], c[0]]), m: r.distance }));
+  return res.routes;
+}
+const toLatLon = coords => coords.map(c => [c[1], c[0]]);
+function legLine(leg) {
+  const out = [];
+  for (const st of leg.steps || []) for (const c of st.geometry.coordinates) {
+    const l = out[out.length - 1];
+    if (!l || l[0] !== c[1] || l[1] !== c[0]) out.push([c[1], c[0]]);
+  }
+  return out;
 }
 
 /* =====================================================================
@@ -944,28 +1046,34 @@ async function resolvePlace(d, box) {
   return { pt: null, area: !!d.area, flags: [{ lvl: 'error', text: 'Not found in OpenStreetMap inside the search area.' }] };
 }
 
-async function resolveRoute(route, tick = () => {}) {
+// Works out points and blue stretches, shows them through onPartial, then adds the main
+// suggested paths with a single route-planner request. Alternatives come later (addAlternatives).
+async function resolveRoute(route, tick = () => {}, onPartial = null) {
   const parsed = parseRoute(route.text);
   const wps = parsed.labels.map(describe);
-
   const region = route.region;
-  if (region.start) tick('Finding the exam start');
-  const start = await resolveStart(region);
+  const roadDefs = wps.filter(d => d.kind !== 'place');
+
+  // Road shapes and place search use different services, so they run side by side.
+  if (roadDefs.length) tick('Loading road shapes');
+  const roadsP = roadDefs.length ? regionRoads(region) : Promise.resolve([]);
+  const placesP = (async () => {
+    const start = await resolveStart(region);
+    const places = new Map();
+    for (const d of wps) {
+      if (d.kind === 'place' && !places.has(d.key)) { tick(`Finding ${d.title}`); places.set(d.key, await resolvePlace(d, region.box)); }
+    }
+    return { start, places };
+  })();
+  const [ways, { start, places }] = await Promise.all([roadsP, placesP]);
   const S = start.pt;
 
-  const places = new Map();
-  for (const d of wps) {
-    if (d.kind === 'place' && !places.has(d.key)) { tick(`Finding ${d.title}`); places.set(d.key, await resolvePlace(d, region.box)); }
-  }
-
-  const roadDefs = wps.filter(d => d.kind !== 'place');
-  let ways = [];
-  if (roadDefs.length) { tick('Loading road shapes'); ways = await fetchRoads(roadDefs, region.box); }
+  const proj = projector((region.box.s + region.box.n) / 2);
   const comps = new Map(), usedName = new Map();
   for (const d of roadDefs) {
     if (comps.has(d.key)) continue;
     const m = waysFor(d, ways);
-    comps.set(d.key, buildComponents(m.ways));
+    comps.set(d.key, buildComponents(m.ways, proj));
     usedName.set(d.key, m.used);
   }
 
@@ -1096,32 +1204,22 @@ async function resolveRoute(route, tick = () => {}) {
     placed.push(n.pt);
   }
 
-  // Suggested connections between consecutive anchors.
+  // Gaps between consecutive anchors get suggested paths.
   const anchors = [];
   if (S) anchors.push({ out: S, in: S, label: 'start', idx: -1 });
   for (const n of nodes) if (n.entry) anchors.push({ out: n.exit, in: n.entry, label: n.i + 1, idx: n.i });
   if (S) anchors.push({ out: S, in: S, label: 'start', idx: nodes.length });
-  const legs = [];
+  const gaps = [];
   for (let k = 0; k + 1 < anchors.length; k++) {
     const a = anchors[k].out, b = anchors[k + 1].in;
     const touchesStart = anchors[k].label === 'start' || anchors[k + 1].label === 'start';
     const skips = [];
     for (let j = anchors[k].idx + 1; j < anchors[k + 1].idx; j++) skips.push(j + 1);
     if (!skips.length && dist(a, b) < (touchesStart ? 120 : 40)) continue;
-    const leg = { from: anchors[k].label, to: anchors[k + 1].label, main: [roundPt(a), roundPt(b)], alts: [], km: null, straight: false, skips };
-    tick(`Connecting ${anchors[k].label} to ${anchors[k + 1].label}`);
-    try {
-      const rs = await osrm(a, b);
-      leg.main = simplify(rs[0].line);
-      leg.alts = rs.slice(1).map(r => simplify(r.line));
-      leg.km = Math.round(rs[0].m / 100) / 10;
-    } catch (e) {
-      leg.straight = true;
-    }
-    legs.push(leg);
+    gaps.push({ from: anchors[k].label, to: anchors[k + 1].label, a: roundPt(a), b: roundPt(b), skips });
   }
 
-  return {
+  const res = {
     sig: signature(route), id: route.id, outside: parsed.outside, made: new Date().toISOString(),
     start: { pt: S ? roundPt(S) : null, flags: start.flags },
     points: nodes.map(n => ({
@@ -1131,8 +1229,61 @@ async function resolveRoute(route, tick = () => {}) {
       stretch: n.stretch && n.stretch.length > 1 ? simplify(n.stretch, 2) : null,
       match: n.match || '', flags: n.flags
     })),
-    legs
+    gaps,
+    legs: gaps.map(g => ({ from: g.from, to: g.to, main: [g.a, g.b], alts: [], km: null, straight: true, pending: true, skips: g.skips, altsDone: false })),
+    altsDone: !gaps.length
   };
+  if (onPartial) onPartial(res);
+  if (gaps.length) await addMainPaths(res, tick);
+  return res;
+}
+
+// All main paths in one request: the route runs a1 → b1 → a2 → b2 …, and every second leg is kept.
+async function addMainPaths(res, tick = () => {}) {
+  tick('Adding suggested paths');
+  const done = (leg, line, metres) => Object.assign(leg, { main: simplify(line), km: Math.round(metres / 100) / 10, straight: false, pending: false });
+  try {
+    const pts = [];
+    for (const g of res.gaps) pts.push(g.a, g.b);
+    const [route] = await osrmRoute(pts, false);
+    res.gaps.forEach((g, k) => {
+      const leg = route.legs && route.legs[2 * k], line = leg ? legLine(leg) : [];
+      if (line.length > 1) done(res.legs[k], line, leg.distance); else res.legs[k].pending = false;
+    });
+  } catch (e) {
+    // One gap could not be routed: fall back to asking per gap (these answers include alternatives).
+    for (let k = 0; k < res.gaps.length; k++) {
+      const g = res.gaps[k], leg = res.legs[k];
+      try {
+        const rs = await osrmRoute([g.a, g.b], true);
+        done(leg, toLatLon(rs[0].geometry.coordinates), rs[0].distance);
+        leg.alts = rs.slice(1).map(r => simplify(toLatLon(r.geometry.coordinates)));
+        leg.altsDone = true;
+      } catch (err) { leg.pending = false; }
+    }
+  }
+  res.altsDone = res.legs.every(l => l.altsDone || l.straight);
+  return res;
+}
+
+// Other possible ways, one request per gap. Stops early when `cancelled()` turns true.
+async function addAlternatives(res, onUpdate = null, cancelled = () => false) {
+  for (let k = 0; k < res.legs.length; k++) {
+    const leg = res.legs[k];
+    if (leg.altsDone || leg.straight) continue;
+    if (cancelled()) return false;
+    try {
+      const rs = await osrmRoute([res.gaps[k].a, res.gaps[k].b], true);
+      leg.alts = rs.slice(1).map(r => simplify(toLatLon(r.geometry.coordinates)));
+      leg.altsDone = true;
+    } catch (e) {
+      if (!(e instanceof ServiceError) || e.status !== 'no route') continue;   // try again next time
+      leg.altsDone = true;
+    }
+    if (onUpdate) onUpdate(res);
+  }
+  res.altsDone = res.legs.every(l => l.altsDone || l.straight);
+  return true;
 }
 
 /* =====================================================================
@@ -1169,7 +1320,10 @@ if (typeof document !== 'undefined' && typeof L !== 'undefined') (function app()
   }).addTo(map);
   map.attributionControl.addAttribution('Paths: <a href="https://project-osrm.org/">OSRM</a>');
   map.setView([47.42, 19.07], 12);
+  map.createPane('alts').style.zIndex = 396;
+  map.createPane('legs').style.zIndex = 398;
   const altLayer = L.layerGroup().addTo(map);
+  const legLayer = L.layerGroup().addTo(map);
   const lineLayer = L.layerGroup().addTo(map);
   const markerLayer = L.layerGroup().addTo(map);
 
@@ -1231,12 +1385,23 @@ if (typeof document !== 'undefined' && typeof L !== 'undefined') (function app()
     return local && local.sig === sig ? local : null;
   }
 
-  async function load(route, tick) {
+  function save(route, res) { if (!res.legs.some(l => l.straight)) store.set('cer:route:' + route.id, res); }
+
+  async function load(route, tick, onPartial) {
     const hit = cached(route);
     if (hit) return hit;
-    const res = await resolveRoute(route, tick);
-    store.set('cer:route:' + route.id, res);
+    const res = await resolveRoute(route, tick, onPartial);
+    save(route, res);
     return res;
+  }
+
+  // Other possible ways load in the background after the main paths, and stop when the route changes.
+  async function loadAlternatives(route, res, my) {
+    if (!el.alt.checked || res.altsDone) return;
+    status('Finding other possible ways', { busy: true });
+    const finished = await addAlternatives(res, r => { if (my === token) drawLegs(r); }, () => my !== token || !el.alt.checked);
+    if (finished) save(route, res);
+    if (my === token) status('');
   }
 
   async function select(route) {
@@ -1252,14 +1417,18 @@ if (typeof document !== 'undefined' && typeof L !== 'undefined') (function app()
     el.cats.textContent = route.categories ? `Categories: ${route.categories}` : 'Categories: not listed';
     el.sheetSum.textContent = `${p.labels.length} points`;
     el.points.innerHTML = '';
-    altLayer.clearLayers(); lineLayer.clearLayers(); markerLayer.clearLayers(); markers.clear();
+    altLayer.clearLayers(); legLayer.clearLayers(); lineLayer.clearLayers(); markerLayer.clearLayers(); markers.clear();
     const my = ++token;
+    let drawn = false;
     if (!cached(route)) status('Looking up this route. The first time takes a few seconds.', { busy: true });
     try {
-      const res = await load(route, msg => { if (my === token) status(msg, { busy: true }); });
+      const res = await load(route,
+        msg => { if (my === token) status(msg, { busy: true }); },
+        partial => { if (my !== token) return; show(partial, true); drawn = true; status('Adding suggested paths', { busy: true }); });
       if (my !== token) return;
       status('');
-      show(res);
+      if (drawn) drawLegs(res); else show(res, true);
+      loadAlternatives(route, res, my);
     } catch (e) {
       if (my !== token) return;
       const who = e && e.service ? { nominatim: 'the place search', overpass: 'the road shape service', osrm: 'the route planner' }[e.service] : 'a map service';
@@ -1291,15 +1460,22 @@ if (typeof document !== 'undefined' && typeof L !== 'undefined') (function app()
       '<p class="small">The examiner may take any path between the mandatory points.</p></div>';
   }
 
-  function show(res) {
-    shown = res;
-    altLayer.clearLayers(); lineLayer.clearLayers(); markerLayer.clearLayers(); markers.clear();
-    const bounds = [];
+  function drawLegs(res) {
+    altLayer.clearLayers(); legLayer.clearLayers();
     for (const leg of res.legs) {
-      for (const a of leg.alts) L.polyline(a, { className: 'ln-alt' }).bindPopup(legPopup(leg, true)).addTo(altLayer);
-      L.polyline(leg.main, { className: 'ln-suggest' + (leg.straight ? ' ln-straight' : '') }).bindPopup(legPopup(leg, false)).addTo(lineLayer);
-      bounds.push(...leg.main);
+      if (leg.pending) continue;
+      for (const a of leg.alts) L.polyline(a, { className: 'ln-alt', pane: 'alts' }).bindPopup(legPopup(leg, true)).addTo(altLayer);
+      L.polyline(leg.main, { className: 'ln-suggest' + (leg.straight ? ' ln-straight' : ''), pane: 'legs' }).bindPopup(legPopup(leg, false)).addTo(legLayer);
     }
+  }
+
+  function show(res, fitMap = true) {
+    shown = res;
+    lineLayer.clearLayers(); markerLayer.clearLayers(); markers.clear();
+    drawLegs(res);
+    const bounds = [];
+    for (const leg of res.legs) bounds.push(...(leg.pending ? [] : leg.main));
+    for (const g of res.gaps || []) bounds.push(g.a, g.b);
     for (const pt of res.points) {
       if (!pt.stretch) continue;
       L.polyline(pt.stretch, { className: 'ln-casing', interactive: false }).addTo(lineLayer);
@@ -1334,9 +1510,8 @@ if (typeof document !== 'undefined' && typeof L !== 'undefined') (function app()
       for (const p of g.pts) markers.set(p.n, m);
       bounds.push(g.at);
     }
-    toggleAlts();
     renderPoints(res);
-    if (bounds.length) fit(bounds);
+    if (fitMap && bounds.length) fit(bounds);
   }
 
   function fit(points) {
@@ -1384,6 +1559,8 @@ if (typeof document !== 'undefined' && typeof L !== 'undefined') (function app()
     if (on) { if (!map.hasLayer(altLayer)) altLayer.addTo(map); } else map.removeLayer(altLayer);
     for (const r of document.querySelectorAll('.legend .alt-row')) r.hidden = !on;
     store.set('cer:alts', on);
+    const route = ROUTES.find(r => r.id === current);
+    if (on && shown && route && shown.id === route.id) loadAlternatives(route, shown, token);
   }
   el.alt.addEventListener('change', toggleAlts);
 
@@ -1400,7 +1577,12 @@ if (typeof document !== 'undefined' && typeof L !== 'undefined') (function app()
       for (let i = 0; i < ROUTES.length; i++) {
         const r = ROUTES[i];
         el.dataState.textContent = `Preparing ${r.id} (${i + 1} of ${ROUTES.length})`;
-        await load(r, msg => { el.dataState.textContent = `Preparing ${r.id} (${i + 1} of ${ROUTES.length}): ${msg}`; });
+        const res = await load(r, msg => { el.dataState.textContent = `Preparing ${r.id} (${i + 1} of ${ROUTES.length}): ${msg}`; });
+        if (!res.altsDone) {
+          el.dataState.textContent = `Preparing ${r.id} (${i + 1} of ${ROUTES.length}): other possible ways`;
+          await addAlternatives(res);
+          save(r, res);
+        }
       }
       updateDataState();
     } catch (e) {
@@ -1424,6 +1606,7 @@ if (typeof document !== 'undefined' && typeof L !== 'undefined') (function app()
   // Start
   (async function start() {
     el.alt.checked = store.get('cer:alts') !== false;
+    if (!el.alt.checked) { map.removeLayer(altLayer); for (const r of document.querySelectorAll('.legend .alt-row')) r.hidden = true; }
     setSheet(wide());
     try {
       const res = await fetch('route-data.json', { cache: 'no-cache' });
