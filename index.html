@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="color-scheme" content="light dark">
-<title>Csepel exam routes: study map</title>
+<title>Exam routes: study map</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap">
@@ -276,6 +276,8 @@ dialog::backdrop { background: rgba(10, 15, 22, .5); }
 .route-opt .plate { font-size: 18px; padding: 8px 8px 7px; }
 .route-opt .txt { font-size: 14px; color: var(--ink-2); }
 .route-opt .txt b { display: block; color: var(--ink); font-weight: 600; font-size: 15px; }
+.region-head h3 { font: 700 17px/1.2 var(--font-c); margin: 18px 4px 4px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+.region-head:first-child h3 { margin-top: 8px; }
 .tick { width: 22px; height: 22px; color: var(--required); visibility: hidden; }
 .route-opt[aria-current="true"] .tick { visibility: visible; }
 .about h3 { font: 700 18px/1.2 var(--font-c); margin: 20px 0 6px; }
@@ -315,7 +317,7 @@ dialog::backdrop { background: rgba(10, 15, 22, .5); }
   <header class="topbar">
     <button class="route-btn" id="routeBtn" type="button" aria-haspopup="dialog" aria-controls="picker">
       <span class="plate" id="routeBtnId">Route</span>
-      <span class="route-btn-text"><strong id="routeBtnRegion">Csepel</strong><span id="routeBtnHint">Choose a route</span></span>
+      <span class="route-btn-text"><strong id="routeBtnRegion">Exam routes</strong><span id="routeBtnHint">Choose a route</span></span>
       <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
     </button>
     <button class="icon-btn" id="aboutBtn" type="button" aria-label="About this map and its data" aria-haspopup="dialog" aria-controls="about">
@@ -412,34 +414,61 @@ dialog::backdrop { background: rgba(10, 15, 22, .5); }
       editing for ordinary updates.
    ===================================================================== */
 
-const DATA_VERSION = 1;   // raise by 1 to force every device to look routes up again
+const DATA_VERSION = 2;   // raise by 1 to force every device to look routes up again
 
-const REGION = {
-  name: 'Csepel',
-  // Lookups only search inside this box (south, west, north, east). Kept generous on purpose.
-  box: { s: 47.28, w: 18.90, n: 47.52, e: 19.22 },
-  start: {
-    sheetText: '1212 Budapest, 1211 Kossuth Lajos utca 12.',
-    queries: ['Kossuth Lajos utca 12, 1211 Budapest', 'Kossuth Lajos utca, 1211 Budapest'],
-    check: 'The list gives two postcodes (1212 and 1211); 1211 was used.'
-    // at: [47.0000, 19.0000],   // uncomment to place the start by hand
+// One block per exam region. Route IDs must be unique across all regions.
+//   box:   lookups only search inside it (south, west, north, east); kept generous on purpose
+//   start: the exam start address, or null if unknown (the loop road then closes on itself)
+const REGIONS = [
+  {
+    name: 'Csepel (XXI.)',
+    box: { s: 47.28, w: 18.90, n: 47.52, e: 19.22 },
+    start: {
+      sheetText: '1212 Budapest, 1211 Kossuth Lajos utca 12.',
+      queries: ['Kossuth Lajos utca 12, 1211 Budapest', 'Kossuth Lajos utca, 1211 Budapest'],
+      check: 'The list gives two postcodes (1212 and 1211); 1211 was used.'
+      // at: [47.0000, 19.0000],   // uncomment to place the start by hand
+    },
+    source: 'Csepel B-category exam routes, source page 26',
+    routes: [
+      { id: 'F/BP/157', categories: 'A1, A2, A, B', text: 'Kossuth L. u. — Táncsics M. u. — Csillag telep — Kossuth L. u.' },
+      { id: 'F/BP/158', categories: 'A1, A2, A, B', text: 'Kossuth L.u. — Csepeli strand — Hollandi út — Csepel Áruház — Kossuth Lajos u.' },
+      { id: 'F/BP/159', categories: 'A1, A2, A, B', text: 'Kossuth L. u. — XX. Erzsébet u. — Tátra tér — Kossuth L. u.' },
+      { id: 'F/BP/160', categories: 'A1, A2, A, B', text: 'Kossuth L. u. — Kispest — Határ út — József Attila ltp. - Kossuth L. u.' },
+      { id: 'F/BP/161', categories: 'A1, A2, A, B', text: 'Kossuth L. u. — Soroksári út — Mester u. — Vaskapu u. - Szabadkikötő út - Kossuth L. u.' },
+      { id: 'F/BP/162', categories: 'A1, A2, A, B', text: 'Lakott területen kívül: Kossuth L. u. — Laki hegy — M0 (Szeged felé) — Szigetszentmiklós — Kossuth L. u.' },
+      { id: 'F/BP/163', categories: 'A1, A2, A, B', text: 'Lakott területen kívül: Kossuth L. u. — Laki hegy — M0 — Budatétény – M0 - Kossuth L. u.' }
+    ]
   },
-  source: 'Csepel B-category exam routes, source page 26'
-};
-
-// One line per route, copied from the sheet. Points are split on the dashes.
-const ROUTES = [
-  { id: 'F/BP/157', categories: 'A1, A2, A, B', text: 'Kossuth L. u. — Táncsics M. u. — Csillag telep — Kossuth L. u.' },
-  { id: 'F/BP/158', categories: 'A1, A2, A, B', text: 'Kossuth L.u. — Csepeli strand — Hollandi út — Csepel Áruház — Kossuth Lajos u.' },
-  { id: 'F/BP/159', categories: 'A1, A2, A, B', text: 'Kossuth L. u. — XX. Erzsébet u. — Tátra tér — Kossuth L. u.' },
-  { id: 'F/BP/160', categories: 'A1, A2, A, B', text: 'Kossuth L. u. — Kispest — Határ út — József Attila ltp. - Kossuth L. u.' },
-  { id: 'F/BP/161', categories: 'A1, A2, A, B', text: 'Kossuth L. u. — Soroksári út — Mester u. — Vaskapu u. - Szabadkikötő út - Kossuth L. u.' },
-  { id: 'F/BP/162', categories: 'A1, A2, A, B', text: 'Lakott területen kívül: Kossuth L. u. — Laki hegy — M0 (Szeged felé) — Szigetszentmiklós — Kossuth L. u.' },
-  { id: 'F/BP/163', categories: 'A1, A2, A, B', text: 'Lakott területen kívül: Kossuth L. u. — Laki hegy — M0 — Budatétény – M0 - Kossuth L. u.' }
+  {
+    name: 'Budaörsi út (XI.)',
+    box: { s: 47.40, w: 18.88, n: 47.50, e: 19.08 },
+    start: null,
+    source: 'Routes 100 to 114, pasted in chat',
+    routes: [
+      { id: '100', categories: '', text: 'Budaörsi út — Kőérberki út — Repülőtéri út — Kapolcs u. — Péterhegyi út — Bazsalikom u. — Albert u. — Fehérvári út — Budaörsi út' },
+      { id: '101', categories: '', text: 'Budaörsi út — Neszmélyi út — Borszéki út — Hadak útja — Tétényi út — Hamzsabégi út — Budaörsi út' },
+      { id: '102', categories: '', text: 'Budaörsi út — Hamzsabégi út — Bartók B. út — Etele út — Kocsis u. — Egér út — Budaörsi út' },
+      { id: '103', categories: '', text: 'Budaörsi út — Péterhegyi út — Albertfalvai felüljáró — Kondorosi út — Tétényi út — Budaörsi út' },
+      { id: '104', categories: '', text: 'Budaörsi út — Farkasréti út — Károly király út — Baross u. — Petőfi u. — Templom tér — Budaörsi út' },
+      { id: '105', categories: '', text: 'Budaörsi út — M1 — Budaörs, Szabadság út — Budaörsi út' },
+      { id: '106', categories: '', text: 'Budaörsi út — Egér út — Kőérberki út — Károly király út — Baross u. — Petőfi Sándor u. — Budapesti út — Budaörsi út' },
+      { id: '107', categories: '', text: 'Budaörsi út – Neszmélyi út – Bazsalikom u. – Kecskeméti J. u. – Borszéki u. – Albert u. – Kondorosi út – Budaörsi út' },
+      { id: '108', categories: '', text: 'Budaörsi út – Hamzsabégi út – Kökörcsin u. – Bartók B. út – Tétényi út – Sopron u. – Vahot u. – Borszéki u. – Budaörsi út' },
+      { id: '109', categories: '', text: 'Budaörsi út – Koszorúslány u. – Egér út – Tétényi út – Fonyód u. – Építész u. – Kondorosi út – Budaörsi út.' },
+      { id: '110', categories: '', text: 'Budaörsi út – Nagyszőlős u. – Karolina út – Petzvál J u. – Galvani u. – Bikszádi u. – Than Károly u. – Budaörsi út' },
+      { id: '111', categories: '', text: 'Budaörsi út – Hamzsabégi út – Bocskai út – Fehérvári út – Sopron u. – Rátz László u. - Budaörsi út' },
+      { id: '112', categories: '', text: 'Budaörsi út – Egér út – Etele út – Kosztolányi Dezső tér – Villányi út – Bocskai út – Budaörsi út' },
+      { id: '113', categories: '', text: 'Budaörsi út – Egér út – Tétényi út – Bártfai u. – Fraknó u. – Rátz László u. – Csurgói út – Budaörsi út' },
+      { id: '114', categories: '', text: 'Budaörsi út – Zelk Zoltán út – Egér út – Tétényi út – Leányka u. – Ady Endre út – Egér út – Budaörsi út' }
+    ]
+  }
 ];
+const ROUTES = REGIONS.flatMap(region => region.routes.map(r => Object.assign({ region }, r)));
 
-// How each name in the list is looked up. Keys are lower case.
-//   road:  exact street name in OpenStreetMap       place: search words, tried in order
+// How each name in the lists is looked up. Keys are lower case. Shared by all regions.
+//   road:  exact street name in OpenStreetMap, or a list tried in order (the first one found is used)
+//   place: search words, tried in order
 //   ref:   motorway number (M0)                     area:  true for districts, estates, towns
 //   at:    [lat, lon] places a point by hand        check: a note shown on the point
 // Names missing from this list are guessed: endings like "u." or "út" are read as roads.
@@ -463,7 +492,61 @@ const NAMES = {
   'laki hegy':          { place: ['Lakihegy'], area: true },
   'm0':                 { ref: 'M0' },
   'szigetszentmiklós':  { place: ['Szigetszentmiklós'], area: true },
-  'budatétény':         { place: ['Budatétény'], area: true }
+  'budatétény':         { place: ['Budatétény'], area: true },
+
+  // Budaörsi út (XI.) region
+  'budaörsi út':        { road: 'Budaörsi út' },
+  'kőérberki út':       { road: 'Kőérberki út' },
+  'repülőtéri út':      { road: 'Repülőtéri út' },
+  'kapolcs u.':         { road: 'Kapolcs utca' },
+  'péterhegyi út':      { road: 'Péterhegyi út' },
+  'bazsalikom u.':      { road: 'Bazsalikom utca' },
+  'albert u.':          { road: ['Albert utca', 'Albertfalva utca'] },
+  'fehérvári út':       { road: 'Fehérvári út' },
+  'neszmélyi út':       { road: 'Neszmélyi út' },
+  'borszéki út':        { road: ['Borszéki út', 'Borszéki utca'] },
+  'borszéki u.':        { road: ['Borszéki utca', 'Borszéki út'] },
+  'hadak útja':         { road: 'Hadak útja' },
+  'tétényi út':         { road: 'Tétényi út' },
+  'hamzsabégi út':      { road: 'Hamzsabégi út' },
+  'bartók b. út':       { road: 'Bartók Béla út' },
+  'etele út':           { road: 'Etele út' },
+  'kocsis u.':          { road: 'Kocsis utca' },
+  'egér út':            { road: 'Egér út' },
+  'albertfalvai felüljáró': { road: 'Albertfalvai felüljáró' },
+  'kondorosi út':       { road: 'Kondorosi út' },
+  'farkasréti út':      { road: 'Farkasréti út' },
+  'károly király út':   { road: 'Károly király út' },
+  'baross u.':          { road: 'Baross utca' },
+  'petőfi u.':          { road: ['Petőfi Sándor utca', 'Petőfi utca'] },
+  'petőfi sándor u.':   { road: ['Petőfi Sándor utca', 'Petőfi utca'] },
+  'templom tér':        { place: ['Templom tér, Budaörs', 'Templom tér'] },
+  'm1':                 { ref: 'M1' },
+  'budaörs, szabadság út': { road: 'Szabadság út' },
+  'budapesti út':       { road: 'Budapesti út' },
+  'kecskeméti j. u.':   { road: 'Kecskeméti József utca' },
+  'kökörcsin u.':       { road: 'Kökörcsin utca' },
+  'sopron u.':          { road: ['Sopron utca', 'Sopron út'] },
+  'vahot u.':           { road: 'Vahot utca' },
+  'koszorúslány u.':    { road: 'Koszorúslány utca' },
+  'fonyód u.':          { road: 'Fonyód utca' },
+  'építész u.':         { road: 'Építész utca' },
+  'nagyszőlős u.':      { road: 'Nagyszőlős utca' },
+  'karolina út':        { road: 'Karolina út' },
+  'petzvál j u.':       { road: 'Petzvál József utca' },
+  'galvani u.':         { road: 'Galvani utca' },
+  'bikszádi u.':        { road: 'Bikszádi utca' },
+  'than károly u.':     { road: 'Than Károly utca' },
+  'bocskai út':         { road: 'Bocskai út' },
+  'rátz lászló u.':     { road: 'Rátz László utca' },
+  'kosztolányi dezső tér': { place: ['Kosztolányi Dezső tér'] },
+  'villányi út':        { road: 'Villányi út' },
+  'bártfai u.':         { road: 'Bártfai utca' },
+  'fraknó u.':          { road: 'Fraknó utca' },
+  'csurgói út':         { road: 'Csurgói út' },
+  'zelk zoltán út':     { road: 'Zelk Zoltán út' },
+  'leányka u.':         { road: 'Leányka utca' },
+  'ady endre út':       { road: 'Ady Endre út' }
 };
 
 /* =====================================================================
@@ -479,6 +562,7 @@ function normalizeLabel(raw) {
   const m = s.match(/\(([^)]*)\)/);
   if (m) { note = m[1].trim(); s = s.replace(m[0], ' '); }
   s = s.replace(/\.(?=[^\s.,;])/g, '. ').replace(/\s+/g, ' ').trim();
+  s = s.replace(/(út|utca|útja|tér|körút)\.$/i, '$1');   // "Budaörsi út." at the end of a line
   return { base: s, key: s.toLowerCase(), note };
 }
 
@@ -501,12 +585,13 @@ function describe(label) {
     d.at = n.at || null;
     d.check = n.check || '';
     if (n.ref) return Object.assign(d, { kind: 'ref', ref: n.ref, title: n.ref });
-    if (n.road) return Object.assign(d, { kind: 'road', road: n.road, title: n.road });
+    if (n.road) { const roads = [].concat(n.road); return Object.assign(d, { kind: 'road', roads, title: roads[0] }); }
     return Object.assign(d, { kind: 'place', queries: n.place || [base], title: n.title || (n.place ? n.place[0] : base), area: !!n.area });
   }
   if (/^M\d{1,2}$/i.test(base)) return Object.assign(d, { kind: 'ref', ref: base.toUpperCase(), title: base.toUpperCase() });
   if (ROAD_END.test(base)) {
-    const words = base.split(' ');
+    const town = base.match(/^([^,]+),\s*(.+)$/);
+    const words = (town ? town[2] : base).split(' ');
     let district = '';
     if (words.length > 1 && /^[IVXL]+\.$/.test(words[0])) district = words.shift();
     const parts = words.map(w => {
@@ -515,7 +600,8 @@ function describe(label) {
       if (lw === 'krt.') return 'körút';
       return w;
     });
-    const pattern = '^' + parts.map(w => /^[^\s.]{1,3}\.$/.test(w) ? escapeRe(w.slice(0, -1)) + '[^ ]*' : escapeRe(w)).join(' ') + '$';
+    const initial = w => /^[^\s.]{1,3}\.$/.test(w) || /^[A-ZÁÉÍÓÖŐÚÜŰ]$/.test(w);
+    const pattern = '^' + parts.map(w => initial(w) ? escapeRe(w.replace(/\.$/, '')) + '[^ ]*' : escapeRe(w)).join(' ') + '$';
     return Object.assign(d, { kind: 'road', pattern, title: parts.join(' '), check: district ? `Read as a road in district ${district}` : '' });
   }
   return Object.assign(d, { kind: 'place', queries: [base + ', Budapest', base], title: base, area: false });
@@ -739,8 +825,7 @@ const store = {
   clear() { for (const k of this.keys()) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } } }
 };
 
-async function geocode(q) {
-  const b = REGION.box;
+async function geocode(q, b) {
   const key = `cer:nom:${b.s},${b.w},${b.n},${b.e}:${q}`;
   const hit = store.get(key);
   if (hit) return hit;
@@ -759,14 +844,14 @@ const EXCLUDED = '^(footway|cycleway|path|steps|pedestrian|track|bridleway|const
 const qlStr = s => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 const uniq = a => [...new Set(a)];
 
-async function fetchRoads(entries) {
+async function fetchRoads(entries, b) {
   const names = [], refs = [];
   for (const d of entries) {
-    if (d.kind === 'road') names.push(d.road ? escapeRe(d.road) : d.pattern.slice(1, -1));
+    if (d.kind === 'road') { if (d.roads) names.push(...d.roads.map(escapeRe)); else names.push(d.pattern.slice(1, -1)); }
     if (d.kind === 'ref') refs.push(escapeRe(d.ref));
   }
   if (!names.length && !refs.length) return [];
-  const b = REGION.box, bb = `${b.s},${b.w},${b.n},${b.e}`;
+  const bb = `${b.s},${b.w},${b.n},${b.e}`;
   const parts = [];
   if (names.length) parts.push(`way["highway"]["highway"!~"${EXCLUDED}"]["name"~"${qlStr('^(' + uniq(names).join('|') + ')$')}"](${bb});`);
   if (refs.length) parts.push(`way["highway"~"^(motorway|trunk|primary)$"]["ref"~"${qlStr('(^|;)(' + uniq(refs).join('|') + ')(;|$)')}"](${bb});`);
@@ -779,11 +864,19 @@ async function fetchRoads(entries) {
   return (res.elements || []).filter(e => e.type === 'way' && Array.isArray(e.geometry));
 }
 
+// Returns the matching ways and the name that matched (for lists of alternative names).
 function waysFor(d, ways) {
-  if (d.kind === 'ref') return ways.filter(w => String((w.tags && w.tags.ref) || '').split(';').map(s => s.trim()).includes(d.ref));
-  if (d.road) return ways.filter(w => w.tags && w.tags.name === d.road);
+  if (d.kind === 'ref') return { ways: ways.filter(w => String((w.tags && w.tags.ref) || '').split(';').map(s => s.trim()).includes(d.ref)), used: d.ref };
+  if (d.roads) {
+    for (const name of d.roads) {
+      const found = ways.filter(w => w.tags && w.tags.name === name);
+      if (found.length) return { ways: found, used: name };
+    }
+    return { ways: [], used: d.roads[0] };
+  }
   const re = new RegExp(d.pattern);
-  return ways.filter(w => w.tags && re.test(w.tags.name || ''));
+  const found = ways.filter(w => w.tags && re.test(w.tags.name || ''));
+  return { ways: found, used: found.length ? found[0].tags.name : d.title };
 }
 
 async function osrm(a, b) {
@@ -804,30 +897,37 @@ function hash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5
 
 function signature(route) {
   const parsed = parseRoute(route.text);
-  return hash(JSON.stringify({ v: DATA_VERSION, t: route.text, d: parsed.labels.map(describe), b: REGION.box, s: REGION.start }));
+  return hash(JSON.stringify({ v: DATA_VERSION, t: route.text, d: parsed.labels.map(describe), b: route.region.box, s: route.region.start }));
 }
 
-let startCache = null;
-async function resolveStart() {
-  if (startCache) return startCache;
-  const st = REGION.start;
-  const flags = st.check ? [{ lvl: 'warn', text: st.check }] : [];
-  if (st.at) return (startCache = { pt: st.at, flags: flags.concat({ lvl: 'info', text: 'Placed by hand.' }) });
-  for (let i = 0; i < st.queries.length; i++) {
-    const rs = await geocode(st.queries[i]);
-    if (rs.length) {
-      if (i > 0) flags.push({ lvl: 'warn', text: 'House number not found; the marker is on the street, not at the building.' });
-      return (startCache = { pt: [rs[0].lat, rs[0].lon], flags });
+const startCache = new Map();
+async function resolveStart(region) {
+  if (startCache.has(region)) return startCache.get(region);
+  const st = region.start;
+  let out;
+  if (!st) {
+    out = { pt: null, flags: [{ lvl: 'info', text: 'No exam start is set for this region, so the loop road closes on itself.' }] };
+  } else {
+    const flags = st.check ? [{ lvl: 'warn', text: st.check }] : [];
+    if (st.at) out = { pt: st.at, flags: flags.concat({ lvl: 'info', text: 'Placed by hand.' }) };
+    for (let i = 0; !out && i < st.queries.length; i++) {
+      const rs = await geocode(st.queries[i], region.box);
+      if (rs.length) {
+        if (i > 0) flags.push({ lvl: 'warn', text: 'House number not found; the marker is on the street, not at the building.' });
+        out = { pt: [rs[0].lat, rs[0].lon], flags };
+      }
     }
+    if (!out) out = { pt: null, flags: flags.concat({ lvl: 'error', text: 'Exam start address not found.' }) };
   }
-  return (startCache = { pt: null, flags: flags.concat({ lvl: 'error', text: 'Exam start address not found.' }) });
+  startCache.set(region, out);
+  return out;
 }
 
-async function resolvePlace(d) {
+async function resolvePlace(d, box) {
   if (d.at) return { pt: d.at, area: !!d.area, flags: [{ lvl: 'info', text: 'Placed by hand.' }] };
   const wanted = fold(d.title).split(/[\s,-]+/)[0];
   for (const q of d.queries) {
-    const rs = await geocode(q);
+    const rs = await geocode(q, box);
     if (!rs.length) continue;
     const r = rs[0];
     const area = !!d.area || AREA_TYPES.has(r.type);
@@ -848,20 +948,26 @@ async function resolveRoute(route, tick = () => {}) {
   const parsed = parseRoute(route.text);
   const wps = parsed.labels.map(describe);
 
-  tick('Finding the exam start');
-  const start = await resolveStart();
+  const region = route.region;
+  if (region.start) tick('Finding the exam start');
+  const start = await resolveStart(region);
   const S = start.pt;
 
   const places = new Map();
   for (const d of wps) {
-    if (d.kind === 'place' && !places.has(d.key)) { tick(`Finding ${d.title}`); places.set(d.key, await resolvePlace(d)); }
+    if (d.kind === 'place' && !places.has(d.key)) { tick(`Finding ${d.title}`); places.set(d.key, await resolvePlace(d, region.box)); }
   }
 
   const roadDefs = wps.filter(d => d.kind !== 'place');
   let ways = [];
-  if (roadDefs.length) { tick('Loading road shapes'); ways = await fetchRoads(roadDefs); }
-  const comps = new Map();
-  for (const d of roadDefs) if (!comps.has(d.key)) comps.set(d.key, buildComponents(waysFor(d, ways)));
+  if (roadDefs.length) { tick('Loading road shapes'); ways = await fetchRoads(roadDefs, region.box); }
+  const comps = new Map(), usedName = new Map();
+  for (const d of roadDefs) {
+    if (comps.has(d.key)) continue;
+    const m = waysFor(d, ways);
+    comps.set(d.key, buildComponents(m.ways));
+    usedName.set(d.key, m.used);
+  }
 
   const nodes = wps.map((d, i) => {
     const flags = [];
@@ -872,12 +978,22 @@ async function resolveRoute(route, tick = () => {}) {
       return { d, i, flags: flags.concat(p.flags), pt: p.pt, area: p.area, match: p.match };
     }
     const cs = comps.get(d.key) || [];
-    if (!cs.length) flags.push({ lvl: 'error', text: `No road called “${d.title}” found inside the search area.` });
-    return { d, i, flags, comps: cs, comp: null };
+    const used = usedName.get(d.key);
+    if (!cs.length) flags.push({ lvl: 'error', text: `No road called “${d.roads ? d.roads.join('” or “') : d.title}” found inside the search area.` });
+    else if (d.roads && used !== d.roads[0]) flags.push({ lvl: 'warn', text: `No “${d.roads[0]}” here, so “${used}” was used. Confirm this is the right road.` });
+    else if (!d.roads && d.kind === 'road' && used !== d.title) flags.push({ lvl: 'info', text: `Matched as “${used}”.` });
+    return { d: Object.assign({}, d, { title: cs.length && d.kind === 'road' ? used : d.title }), i, flags, comps: cs, comp: null };
   });
 
+  // Without a start, a route that begins and ends on the same road is treated as a closed loop.
+  const loop = !S && nodes.length > 2 && nodes[0].d.key === nodes[nodes.length - 1].d.key && nodes[0].d.kind !== 'place';
+
   // Pick, for each road, the stretch of that name nearest to its neighbours in the list.
-  const neighbour = j => (j < 0 || j >= nodes.length) ? { pt: S } : nodes[j];
+  const neighbour = j => {
+    if (j >= 0 && j < nodes.length) return nodes[j];
+    if (loop) return j < 0 ? nodes[nodes.length - 2] : nodes[1];
+    return { pt: S };
+  };
   for (const n of nodes) {
     if (!n.comps || !n.comps.length) continue;
     let best = null;
@@ -890,11 +1006,26 @@ async function resolveRoute(route, tick = () => {}) {
       if (!best || s < best.s) best = { c, s };
     }
     n.comp = best.c;
+    if (loop && n.i === nodes.length - 1 && nodes[0].comp) n.comp = nodes[0].comp;
     if (n.comps.length > 1) n.flags.push({ lvl: 'info', text: `${n.comps.length} separate roads carry this name in the search area; the one nearest its neighbours in the list was used.` });
   }
 
   // Where each road is joined and left.
+  const exitToward = (n, i) => {
+    let target = null;
+    for (let j = i + 1; j < nodes.length && !target; j++) {
+      const q = nodes[j];
+      if (q.d.kind === 'place' && q.pt) target = q.pt;
+      else if (q.comp) { const cd = compDistance(n.comp, q.comp); if (cd.a) target = n.comp.coord.get(cd.a); }
+    }
+    return target || S;
+  };
   let lastPt = S;
+  if (!S && nodes.length && nodes[0].comp) {
+    // No start: the first road is left toward the next point, and the walk continues from there.
+    const t = exitToward(nodes[0], 0);
+    if (t) { nodes[0].exitId = nearestNode(nodes[0].comp, t).id; lastPt = nodes[0].comp.coord.get(nodes[0].exitId); }
+  }
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
     if (n.d.kind === 'place') { if (n.pt) lastPt = n.pt; continue; }
@@ -920,17 +1051,18 @@ async function resolveRoute(route, tick = () => {}) {
     const n = nodes[i];
     if (!n.comp) continue;
     if (!n.exitId) {
-      let target = null;
-      for (let j = i + 1; j < nodes.length && !target; j++) {
-        const q = nodes[j];
-        if (q.d.kind === 'place' && q.pt) target = q.pt;
-        else if (q.comp) { const cd = compDistance(n.comp, q.comp); if (cd.a) target = n.comp.coord.get(cd.a); }
-      }
-      if (!target) target = S;
+      const target = exitToward(n, i);
       if (target) n.exitId = nearestNode(n.comp, target).id;
     }
     if (!n.entryId) n.entryId = n.exitId;
     if (!n.exitId) n.exitId = n.entryId;
+  }
+  if (loop && nodes[0].comp && nodes[0].exitId && nodes[nodes.length - 1].comp === nodes[0].comp && nodes[nodes.length - 1].entryId) {
+    // Coming back onto the loop road, drive along it to where the route first left it.
+    const first = nodes[0], last = nodes[nodes.length - 1];
+    last.exitId = first.exitId;
+    first.entryId = first.exitId;
+    first.flags.push({ lvl: 'info', text: `The exam start is not set, so this road is drawn once, under point ${last.i + 1}: from where the route comes back onto it to where it first left it.` });
   }
 
   for (const n of nodes) {
@@ -941,8 +1073,8 @@ async function resolveRoute(route, tick = () => {}) {
     n.exit = path[path.length - 1];
     if (path.length === 1) {
       const atEnd = n.i === 0 || n.i === nodes.length - 1;
-      n.flags.push(atEnd
-        ? { lvl: 'info', text: 'The drive joins or leaves this road right at the exam start, so no stretch is drawn.' }
+      if (!(loop && n.i === 0)) n.flags.push(atEnd
+        ? { lvl: 'info', text: S ? 'The drive joins or leaves this road right at the exam start, so no stretch is drawn.' : 'The route comes back onto this road where it first left it, so no stretch is drawn.' }
         : { lvl: 'warn', text: 'The turn onto and off this road fall on the same spot, so no stretch is drawn.' });
     }
   }
@@ -1025,8 +1157,7 @@ if (typeof document !== 'undefined' && typeof L !== 'undefined') (function app()
   let current = null, shown = null, token = 0;
   const markers = new Map();
 
-  el.routeBtnRegion.textContent = REGION.name;
-  el.srcNote.textContent = REGION.source;
+  el.srcNote.textContent = REGIONS.map(r => `${r.name}: ${r.source}`).join('; ');
 
   // Map
   const map = L.map('map', { zoomControl: false, preferCanvas: false });
@@ -1062,13 +1193,16 @@ if (typeof document !== 'undefined' && typeof L !== 'undefined') (function app()
 
   // Route picker
   function renderPicker() {
-    el.routeList.innerHTML = ROUTES.map(r => {
+    el.routeList.innerHTML = ROUTES.map((r, i) => {
       const p = parseRoute(r.text);
+      const head = (i === 0 || ROUTES[i - 1].region !== r.region) ? `<li class="region-head"><h3>${esc(r.region.name)}</h3></li>` : '';
+      return head + (() => {
       return `<li><button type="button" class="route-opt" data-id="${esc(r.id)}" aria-current="${r.id === current}">
         <span class="plate">${esc(r.id.split('/').pop())}</span>
         <span class="txt"><b>${esc(r.id)}${p.outside ? ', outside built-up area' : ''}</b>${esc(p.labels.join(', '))}</span>
         <svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
       </button></li>`;
+      })();
     }).join('');
   }
   el.routeList.addEventListener('click', e => {
@@ -1110,11 +1244,12 @@ if (typeof document !== 'undefined' && typeof L !== 'undefined') (function app()
     store.set('cer:last', route.id);
     const p = parseRoute(route.text);
     el.routeBtnId.textContent = route.id.split('/').pop();
-    el.routeBtnHint.textContent = route.id;
+    el.routeBtnHint.textContent = route.id !== route.id.split('/').pop() ? route.id : `Route ${route.id}`;
+    el.routeBtnRegion.textContent = route.region.name;
     el.sheetId.textContent = route.id;
     el.sheetTag.hidden = !p.outside;
     el.listed.textContent = p.labels.join(' — ');
-    el.cats.textContent = `Categories: ${route.categories}`;
+    el.cats.textContent = route.categories ? `Categories: ${route.categories}` : 'Categories: not listed';
     el.sheetSum.textContent = `${p.labels.length} points`;
     el.points.innerHTML = '';
     altLayer.clearLayers(); lineLayer.clearLayers(); markerLayer.clearLayers(); markers.clear();
@@ -1175,7 +1310,7 @@ if (typeof document !== 'undefined' && typeof L !== 'undefined') (function app()
       L.marker(res.start.pt, {
         icon: L.divIcon({ className: 'pt-icon', html: '<span class="pin pin-start">S</span>', iconSize: [32, 32], iconAnchor: [16, 16], popupAnchor: [0, -16] }),
         title: 'Exam start', keyboard: true, zIndexOffset: -100
-      }).bindPopup(`<div class="pop"><strong>Exam start</strong><p class="small">Listed as “${esc(REGION.start.sheetText)}”</p>${res.start.flags.map(f => `<p class="${f.lvl}">${esc(f.text)}</p>`).join('')}</div>`).addTo(markerLayer);
+      }).bindPopup(`<div class="pop"><strong>Exam start</strong><p class="small">Listed as “${esc((ROUTES.find(r => r.id === res.id) || ROUTES[0]).region.start.sheetText)}”</p>${res.start.flags.map(f => `<p class="${f.lvl}">${esc(f.text)}</p>`).join('')}</div>`).addTo(markerLayer);
       bounds.push(res.start.pt);
     }
     // Points that land on the same spot (a loop that starts and ends on one street) share one pin.
