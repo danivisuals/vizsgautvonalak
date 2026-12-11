@@ -1,0 +1,1305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="color-scheme" content="light dark">
+<title>Csepel exam routes: study map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root {
+  --bg: #E7EBF0;
+  --surface: #FFFFFF;
+  --surface-2: #F1F4F7;
+  --ink: #16202C;
+  --ink-2: #4B5868;
+  --line: #D3D9E1;
+  --required: #1B4EA0;
+  --on-required: #FFFFFF;
+  --casing: #FFFFFF;
+  --suggest: #CF520B;
+  --warn: #7A5000;
+  --warn-bg: #FFF0C7;
+  --warn-ring: #E3A21A;
+  --error: #B3261E;
+  --error-bg: #FCE8E6;
+  --shadow: 0 6px 24px rgba(16, 24, 40, .18);
+  --font: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-c: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  --peek: 92px;
+  --top: 60px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0F151C;
+    --surface: #17202A;
+    --surface-2: #202A36;
+    --ink: #E8EDF3;
+    --ink-2: #A8B3C1;
+    --line: #2E3A48;
+    --required: #79A6FF;
+    --on-required: #0F151C;
+    --casing: #0F151C;
+    --suggest: #FF8C42;
+    --warn: #F3C969;
+    --warn-bg: #3A2E10;
+    --warn-ring: #F3C969;
+    --error: #FF8F86;
+    --error-bg: #3E1B18;
+    --shadow: 0 6px 24px rgba(0, 0, 0, .5);
+    color-scheme: dark;
+  }
+  .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.55); }
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font: 400 16px/1.45 var(--font);
+  color: var(--ink);
+  background: var(--bg);
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--required); outline-offset: 2px; }
+
+.app { position: fixed; inset: 0; display: grid; grid-template-rows: auto 1fr; }
+
+/* Top bar */
+.topbar {
+  display: flex; align-items: center; gap: 8px;
+  padding: calc(env(safe-area-inset-top, 0px) + 8px) 12px 8px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  z-index: 1001;
+}
+.route-btn {
+  flex: 1; min-width: 0; min-height: 44px;
+  display: flex; align-items: center; gap: 10px;
+  padding: 4px 12px 4px 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--line); border-radius: 12px;
+  cursor: pointer; text-align: left;
+}
+.plate {
+  font: 700 20px/1 var(--font-c); letter-spacing: .02em;
+  background: var(--required); color: var(--on-required);
+  border-radius: 8px; padding: 9px 10px 8px;
+  white-space: nowrap;
+}
+.route-btn-text { flex: 1; min-width: 0; }
+.route-btn-text strong { display: block; font-weight: 600; font-size: 15px; }
+.route-btn-text span { display: block; font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chev { width: 20px; height: 20px; flex: none; color: var(--ink-2); }
+.icon-btn {
+  width: 44px; height: 44px; flex: none;
+  display: grid; place-items: center;
+  background: transparent; border: 1px solid var(--line); border-radius: 12px; cursor: pointer;
+}
+.icon-btn svg { width: 22px; height: 22px; }
+
+/* Main area */
+.main { position: relative; min-height: 0; }
+#map { position: absolute; top: 0; left: 0; right: 0; bottom: calc(var(--peek) + env(safe-area-inset-bottom, 0px)); background: var(--bg); }
+.overlay {
+  position: absolute; top: 10px; left: 10px; right: 10px; z-index: 900;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none;
+}
+.legend {
+  pointer-events: auto;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: var(--shadow);
+  padding: 8px 12px; font-size: 14px; line-height: 1.3;
+  display: grid; grid-template-columns: 34px auto; column-gap: 8px; row-gap: 5px; align-items: center;
+}
+.legend svg { width: 34px; height: 10px; display: block; }
+.legend .alt-row[hidden] { display: none; }
+.status {
+  pointer-events: auto;
+  display: flex; align-items: center; gap: 10px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+  padding: 8px 12px; font-size: 14px; max-width: 100%;
+}
+.status[hidden] { display: none; }
+.status.is-error { background: var(--error-bg); color: var(--error); border-color: transparent; }
+.status button {
+  min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid currentColor; background: transparent; cursor: pointer; font-weight: 600;
+}
+.spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--required); animation: spin .9s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Bottom sheet */
+.sheet {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 1000;
+  background: var(--surface);
+  border-top-left-radius: 18px; border-top-right-radius: 18px;
+  box-shadow: 0 -6px 24px rgba(16, 24, 40, .16);
+  display: flex; flex-direction: column;
+  max-height: calc(var(--peek) + env(safe-area-inset-bottom, 0px));
+  transition: max-height .22s ease;
+}
+.sheet.is-open { max-height: 62%; }
+.sheet-head {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 10px;
+  width: 100%; min-height: var(--peek);
+  padding: 18px 16px 10px; position: relative;
+  background: none; border: 0; text-align: left; cursor: pointer;
+}
+.sheet-head::before {
+  content: ""; position: absolute; top: 7px; left: 50%; width: 40px; height: 4px; margin-left: -20px;
+  border-radius: 2px; background: var(--line);
+}
+.sheet-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.sheet-title .rid { font: 700 24px/1.1 var(--font-c); letter-spacing: .01em; }
+.tag { font-size: 13px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--line); }
+.sheet-sum { grid-column: 1; font-size: 14px; color: var(--ink-2); margin-top: 2px; }
+.sheet-sum .chk { color: var(--warn); font-weight: 600; }
+.sheet-head .chev { grid-row: 1 / span 2; grid-column: 2; transition: transform .22s ease; }
+.sheet.is-open .sheet-head .chev { transform: rotate(180deg); }
+.sheet-body {
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: 0 16px calc(16px + env(safe-area-inset-bottom, 0px));
+}
+.listed { margin: 0 0 4px; font-size: 14px; color: var(--ink-2); }
+.listed q { color: var(--ink); quotes: "“" "”"; }
+.cats { margin: 0 0 12px; font-size: 14px; color: var(--ink-2); }
+.switch {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 48px; padding: 4px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  font-size: 15px; cursor: pointer;
+}
+.switch input { width: 46px; height: 28px; appearance: none; -webkit-appearance: none; margin: 0; border-radius: 999px; background: var(--line); position: relative; cursor: pointer; flex: none; transition: background .15s; }
+.switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .15s; }
+.switch input:checked { background: var(--required); }
+.switch input:checked::after { transform: translateX(18px); }
+.points { list-style: none; margin: 8px 0 0; padding: 0; }
+.points li + li { border-top: 1px solid var(--line); }
+.pt-row {
+  width: 100%; min-height: 56px; display: flex; align-items: center; gap: 12px;
+  padding: 8px 4px; background: none; border: 0; text-align: left; cursor: pointer; border-radius: 10px;
+}
+.pt-row:active { background: var(--surface-2); }
+.pt-row[aria-current="true"] { background: var(--surface-2); }
+.badge {
+  flex: none; width: 34px; height: 34px; display: grid; place-items: center;
+  font: 700 19px/1 var(--font-c);
+  background: var(--required); color: var(--on-required); border-radius: 9px;
+}
+.badge.is-unplaced { background: transparent; color: var(--error); border: 2px dashed var(--error); }
+.pt-text { flex: 1; min-width: 0; }
+.pt-title { display: block; font-weight: 600; }
+.pt-sub { display: block; font-size: 13px; color: var(--ink-2); }
+.pt-flags { list-style: none; margin: -2px 0 10px 50px; padding: 0; font-size: 13px; }
+.pt-flags li { padding: 4px 8px; border-radius: 6px; margin-top: 4px; }
+.pt-flags .warn { background: var(--warn-bg); color: var(--warn); }
+.pt-flags .error { background: var(--error-bg); color: var(--error); }
+.footnote { font-size: 13px; color: var(--ink-2); margin: 14px 0 0; }
+.empty { padding: 12px 0; color: var(--ink-2); font-size: 14px; }
+
+/* Map lines (CSS beats Leaflet's attributes, so dark mode works) */
+.ln-alt { stroke: var(--suggest); stroke-opacity: .45; stroke-width: 4px; stroke-dasharray: 2 8; stroke-linecap: round; }
+.ln-suggest { stroke: var(--suggest); stroke-opacity: .95; stroke-width: 5px; stroke-dasharray: 10 9; stroke-linecap: round; }
+.ln-straight { stroke-dasharray: 3 7; }
+.ln-casing { stroke: var(--casing); stroke-width: 11px; stroke-opacity: .9; stroke-linecap: round; stroke-linejoin: round; }
+.ln-required { stroke: var(--required); stroke-width: 7px; stroke-opacity: 1; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Markers */
+.pt-icon { background: none; border: 0; }
+.pin {
+  width: 36px; height: 36px; display: grid; place-items: center;
+  font: 700 20px/1 var(--font-c);
+  background: var(--required); color: var(--on-required);
+  border: 3px solid var(--casing); border-radius: 10px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .35);
+  position: relative; transition: transform .12s ease;
+}
+.pin.is-area { border-radius: 50%; }
+.pin.is-flagged { box-shadow: 0 0 0 3px var(--warn-ring), 0 2px 6px rgba(0, 0, 0, .35); }
+.pin.is-flagged::after {
+  content: "!"; position: absolute; top: -9px; right: -9px; width: 18px; height: 18px;
+  display: grid; place-items: center; font: 700 13px/1 var(--font);
+  background: var(--warn-ring); color: #2B1D00; border-radius: 50%;
+}
+.pin.is-active { transform: scale(1.2); }
+.pin.is-multi { width: auto; min-width: 36px; padding: 0 7px; font-size: 18px; }
+.pop-sep { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+.pin-start { background: var(--ink); color: var(--surface); border-radius: 50%; font-size: 15px; width: 32px; height: 32px; }
+
+/* Leaflet popups */
+.leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+.leaflet-popup-content-wrapper { border-radius: 14px; }
+.leaflet-popup-content { margin: 12px 14px; font: 400 15px/1.4 var(--font); min-width: 220px; }
+.leaflet-container a.leaflet-popup-close-button { width: 36px; height: 36px; font-size: 22px; line-height: 36px; color: var(--ink-2); }
+.pop-head { display: flex; gap: 10px; align-items: flex-start; padding-right: 20px; }
+.pop-head strong { display: block; font-size: 16px; }
+.pop-kind { display: block; font-size: 13px; color: var(--ink-2); }
+.pop p { margin: 8px 0 0; }
+.pop .small { font-size: 13px; color: var(--ink-2); }
+.pop .warn, .pop .error, .pop .info { font-size: 13px; padding: 4px 8px; border-radius: 6px; margin-top: 6px; }
+.pop .warn { background: var(--warn-bg); color: var(--warn); }
+.pop .error { background: var(--error-bg); color: var(--error); }
+.pop .info { background: var(--surface-2); color: var(--ink-2); }
+.pop a { color: var(--required); }
+.leaflet-container { font-family: var(--font); background: var(--bg); }
+.leaflet-control-attribution { background: color-mix(in srgb, var(--surface) 85%, transparent) !important; color: var(--ink-2); }
+.leaflet-control-attribution a { color: var(--required); }
+.leaflet-bar a { background: var(--surface); color: var(--ink); border-bottom-color: var(--line); width: 40px; height: 40px; line-height: 40px; }
+@media (max-width: 899px) { .leaflet-control-zoom { display: none; } }
+
+/* Dialogs */
+dialog {
+  border: 0; padding: 0; color: var(--ink); background: var(--surface);
+  width: 100%; max-width: 560px; max-height: 100%; height: 100%;
+  margin: 0 auto;
+}
+dialog::backdrop { background: rgba(10, 15, 22, .5); }
+.dlg { display: flex; flex-direction: column; height: 100%; }
+.dlg-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: calc(env(safe-area-inset-top, 0px) + 10px) 12px 10px 16px; border-bottom: 1px solid var(--line);
+}
+.dlg-head h2 { margin: 0; font: 700 22px/1.2 var(--font-c); }
+.dlg-body { overflow-y: auto; padding: 8px 16px calc(24px + env(safe-area-inset-bottom, 0px)); }
+.route-list { list-style: none; margin: 0; padding: 0; }
+.route-opt {
+  width: 100%; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px;
+  min-height: 64px; padding: 10px 8px; margin: 6px 0;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; text-align: left; cursor: pointer;
+}
+.route-opt[aria-current="true"] { border: 2px solid var(--required); background: var(--surface-2); }
+.route-opt .plate { font-size: 18px; padding: 8px 8px 7px; }
+.route-opt .txt { font-size: 14px; color: var(--ink-2); }
+.route-opt .txt b { display: block; color: var(--ink); font-weight: 600; font-size: 15px; }
+.tick { width: 22px; height: 22px; color: var(--required); visibility: hidden; }
+.route-opt[aria-current="true"] .tick { visibility: visible; }
+.about h3 { font: 700 18px/1.2 var(--font-c); margin: 20px 0 6px; }
+.about p { margin: 6px 0; max-width: 62ch; }
+.about .key { display: grid; grid-template-columns: 34px 1fr; gap: 8px 10px; align-items: center; margin: 10px 0; }
+.about .key svg { width: 34px; height: 10px; }
+.btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.btn {
+  min-height: 44px; padding: 0 16px; border-radius: 10px; cursor: pointer; font-weight: 600;
+  border: 1px solid var(--line); background: var(--surface-2);
+}
+.btn.primary { background: var(--required); color: var(--on-required); border-color: transparent; }
+.btn:disabled { opacity: .5; cursor: default; }
+.data-state { font-size: 14px; color: var(--ink-2); }
+
+/* Wide screens: the sheet becomes a sidebar */
+@media (min-width: 900px) {
+  :root { --peek: 0px; }
+  .app { grid-template-columns: 400px 1fr; grid-template-rows: auto 1fr; }
+  .topbar { grid-column: 1 / -1; }
+  .main { grid-column: 1 / -1; display: grid; grid-template-columns: 400px 1fr; }
+  #map { position: relative; grid-column: 2; grid-row: 1; inset: auto; height: 100%; }
+  .overlay { left: 410px; }
+  .sheet { position: relative; grid-column: 1; grid-row: 1; max-height: none; height: 100%; border-radius: 0; box-shadow: none; border-right: 1px solid var(--line); }
+  .sheet.is-open { max-height: none; }
+  .sheet-head { cursor: default; padding-top: 14px; }
+  .sheet-head::before, .sheet-head .chev { display: none; }
+  dialog { height: auto; max-height: 86vh; border-radius: 16px; margin: auto; box-shadow: var(--shadow); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation-duration: 1ms !important; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <button class="route-btn" id="routeBtn" type="button" aria-haspopup="dialog" aria-controls="picker">
+      <span class="plate" id="routeBtnId">Route</span>
+      <span class="route-btn-text"><strong id="routeBtnRegion">Csepel</strong><span id="routeBtnHint">Choose a route</span></span>
+      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+    <button class="icon-btn" id="aboutBtn" type="button" aria-label="About this map and its data" aria-haspopup="dialog" aria-controls="about">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/></svg>
+    </button>
+  </header>
+
+  <div class="main">
+    <div id="map" role="region" aria-label="Map of the selected route"></div>
+
+    <div class="overlay">
+      <div class="legend" aria-label="Map key">
+        <svg viewBox="0 0 34 10" aria-hidden="true"><line x1="3" y1="5" x2="31" y2="5" style="stroke:var(--casing)" stroke-width="9" stroke-linecap="round"/><line x1="3" y1="5" x2="31" y2="5" style="stroke:var(--required)" stroke-width="6" stroke-linecap="round"/></svg>
+        <span>Road you must drive along</span>
+        <svg viewBox="0 0 34 10" aria-hidden="true"><line x1="3" y1="5" x2="31" y2="5" style="stroke:var(--suggest)" stroke-width="4" stroke-dasharray="7 6" stroke-linecap="round"/></svg>
+        <span><b>Suggested path, not official</b></span>
+        <svg class="alt-row" viewBox="0 0 34 10" aria-hidden="true"><line x1="3" y1="5" x2="31" y2="5" style="stroke:var(--suggest)" stroke-opacity=".5" stroke-width="3.5" stroke-dasharray="1.5 6" stroke-linecap="round"/></svg>
+        <span class="alt-row">Other possible way</span>
+      </div>
+      <div class="status" id="status" role="status" aria-live="polite" hidden></div>
+    </div>
+
+    <section class="sheet" id="sheet" aria-label="Route details">
+      <button class="sheet-head" id="sheetHead" type="button" aria-expanded="false" aria-controls="sheetBody">
+        <span class="sheet-title"><span class="rid" id="sheetId">Loading</span><span class="tag" id="sheetTag" hidden>Outside built-up area</span></span>
+        <span class="sheet-sum" id="sheetSum"></span>
+        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
+      </button>
+      <div class="sheet-body" id="sheetBody">
+        <p class="listed">As listed: <q id="listed"></q></p>
+        <p class="cats" id="cats"></p>
+        <label class="switch"><span>Show other possible ways</span><input type="checkbox" id="altToggle" checked></label>
+        <ol class="points" id="points" aria-label="Mandatory points in order"></ol>
+        <p class="footnote">Only the numbered points come from the official list. Blue stretches are worked out from the order of the points; dashed lines are computed suggestions. The examiner may take any path between points.</p>
+      </div>
+    </section>
+  </div>
+</div>
+
+<dialog id="picker" aria-labelledby="pickerTitle">
+  <div class="dlg">
+    <div class="dlg-head">
+      <h2 id="pickerTitle">Routes</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="dlg-body"><ul class="route-list" id="routeList"></ul></div>
+  </div>
+</dialog>
+
+<dialog id="about" aria-labelledby="aboutTitle">
+  <div class="dlg">
+    <div class="dlg-head">
+      <h2 id="aboutTitle">About this map</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="dlg-body about">
+      <p>Each exam route lists points the drive must pass, in order. They are numbered on the map in that order.</p>
+      <div class="key">
+        <svg viewBox="0 0 34 10" aria-hidden="true"><line x1="3" y1="5" x2="31" y2="5" style="stroke:var(--required)" stroke-width="6" stroke-linecap="round"/></svg>
+        <span>A road you must drive along. It starts where you turn onto it and ends where you turn off, as the order of points implies. It is worked out from OpenStreetMap, so check it against the list.</span>
+        <svg viewBox="0 0 34 10" aria-hidden="true"><line x1="3" y1="5" x2="31" y2="5" style="stroke:var(--suggest)" stroke-width="4" stroke-dasharray="7 6" stroke-linecap="round"/></svg>
+        <span>A suggested way to get from one point to the next. It is not official.</span>
+        <svg viewBox="0 0 34 10" aria-hidden="true"><line x1="3" y1="5" x2="31" y2="5" style="stroke:var(--suggest)" stroke-opacity=".5" stroke-width="3.5" stroke-dasharray="1.5 6" stroke-linecap="round"/></svg>
+        <span>Another possible way between the same two points.</span>
+      </div>
+      <p>A point with an amber ring could not be placed with confidence. Tap it to see why.</p>
+
+      <h3>Data on this device</h3>
+      <p class="data-state" id="dataState"></p>
+      <div class="btn-row">
+        <button class="btn primary" type="button" id="prepAll">Prepare all routes</button>
+        <button class="btn" type="button" id="download">Download route data</button>
+        <button class="btn" type="button" id="clearCache">Clear saved lookups</button>
+      </div>
+      <p class="data-state">Upload the downloaded <code>route-data.json</code> next to this page. Visitors then load the routes from that file instead of looking them up again.</p>
+
+      <h3>Sources</h3>
+      <p>Route list: <span id="srcNote"></span>.</p>
+      <p>Map data &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (ODbL). Place search: Nominatim. Road shapes: Overpass API. Suggested paths: <a href="https://project-osrm.org/">OSRM</a> demo server.</p>
+    </div>
+  </div>
+</dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+'use strict';
+
+/* =====================================================================
+   1. DATA. Edit this part when routes change. Nothing below it needs
+      editing for ordinary updates.
+   ===================================================================== */
+
+const DATA_VERSION = 1;   // raise by 1 to force every device to look routes up again
+
+const REGION = {
+  name: 'Csepel',
+  // Lookups only search inside this box (south, west, north, east). Kept generous on purpose.
+  box: { s: 47.28, w: 18.90, n: 47.52, e: 19.22 },
+  start: {
+    sheetText: '1212 Budapest, 1211 Kossuth Lajos utca 12.',
+    queries: ['Kossuth Lajos utca 12, 1211 Budapest', 'Kossuth Lajos utca, 1211 Budapest'],
+    check: 'The list gives two postcodes (1212 and 1211); 1211 was used.'
+    // at: [47.0000, 19.0000],   // uncomment to place the start by hand
+  },
+  source: 'Csepel B-category exam routes, source page 26'
+};
+
+// One line per route, copied from the sheet. Points are split on the dashes.
+const ROUTES = [
+  { id: 'F/BP/157', categories: 'A1, A2, A, B', text: 'Kossuth L. u. — Táncsics M. u. — Csillag telep — Kossuth L. u.' },
+  { id: 'F/BP/158', categories: 'A1, A2, A, B', text: 'Kossuth L.u. — Csepeli strand — Hollandi út — Csepel Áruház — Kossuth Lajos u.' },
+  { id: 'F/BP/159', categories: 'A1, A2, A, B', text: 'Kossuth L. u. — XX. Erzsébet u. — Tátra tér — Kossuth L. u.' },
+  { id: 'F/BP/160', categories: 'A1, A2, A, B', text: 'Kossuth L. u. — Kispest — Határ út — József Attila ltp. - Kossuth L. u.' },
+  { id: 'F/BP/161', categories: 'A1, A2, A, B', text: 'Kossuth L. u. — Soroksári út — Mester u. — Vaskapu u. - Szabadkikötő út - Kossuth L. u.' },
+  { id: 'F/BP/162', categories: 'A1, A2, A, B', text: 'Lakott területen kívül: Kossuth L. u. — Laki hegy — M0 (Szeged felé) — Szigetszentmiklós — Kossuth L. u.' },
+  { id: 'F/BP/163', categories: 'A1, A2, A, B', text: 'Lakott területen kívül: Kossuth L. u. — Laki hegy — M0 — Budatétény – M0 - Kossuth L. u.' }
+];
+
+// How each name in the list is looked up. Keys are lower case.
+//   road:  exact street name in OpenStreetMap       place: search words, tried in order
+//   ref:   motorway number (M0)                     area:  true for districts, estates, towns
+//   at:    [lat, lon] places a point by hand        check: a note shown on the point
+// Names missing from this list are guessed: endings like "u." or "út" are read as roads.
+const NAMES = {
+  'kossuth l. u.':      { road: 'Kossuth Lajos utca' },
+  'kossuth lajos u.':   { road: 'Kossuth Lajos utca' },
+  'táncsics m. u.':     { road: 'Táncsics Mihály utca' },
+  'csillag telep':      { place: ['Csillagtelep'], area: true },
+  'csepeli strand':     { place: ['Csepeli Strandfürdő', 'Csepeli strand'] },
+  'hollandi út':        { road: 'Hollandi út' },
+  'csepel áruház':      { place: ['Csepel Áruház'], check: 'Landmark name: the match may be a different building.' },
+  'xx. erzsébet u.':    { road: 'Erzsébet utca', check: 'Read as Erzsébet utca in district XX (Pesterzsébet). Confirm this is right.' },
+  'tátra tér':          { place: ['Tátra tér'] },
+  'kispest':            { place: ['Kispest'], area: true },
+  'határ út':           { road: 'Határ út' },
+  'józsef attila ltp.': { place: ['József Attila-lakótelep', 'József Attila lakótelep'], area: true },
+  'soroksári út':       { road: 'Soroksári út' },
+  'mester u.':          { road: 'Mester utca' },
+  'vaskapu u.':         { road: 'Vaskapu utca' },
+  'szabadkikötő út':    { road: 'Szabadkikötő út' },
+  'laki hegy':          { place: ['Lakihegy'], area: true },
+  'm0':                 { ref: 'M0' },
+  'szigetszentmiklós':  { place: ['Szigetszentmiklós'], area: true },
+  'budatétény':         { place: ['Budatétény'], area: true }
+};
+
+/* =====================================================================
+   2. Reading the route text
+   ===================================================================== */
+
+const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const fold = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+function normalizeLabel(raw) {
+  let s = String(raw).trim();
+  let note = '';
+  const m = s.match(/\(([^)]*)\)/);
+  if (m) { note = m[1].trim(); s = s.replace(m[0], ' '); }
+  s = s.replace(/\.(?=[^\s.,;])/g, '. ').replace(/\s+/g, ' ').trim();
+  return { base: s, key: s.toLowerCase(), note };
+}
+
+function parseRoute(text) {
+  let s = String(text).trim();
+  let outside = false;
+  const pre = s.match(/^lakott\s+területen\s+kívül\s*:\s*/i);
+  if (pre) { outside = true; s = s.slice(pre[0].length); }
+  const labels = s.split(/\s*[—–]\s*|\s+-\s+/).map(x => x.trim()).filter(Boolean);
+  return { outside, labels };
+}
+
+const ROAD_END = /(?:^|\s)(u\.|utca|út|útja|körút|krt\.|sor|rakpart|köz|híd|fasor|sétány|dűlő|lejtő)$/i;
+
+function describe(label) {
+  const { base, key, note } = normalizeLabel(label);
+  const n = NAMES[key];
+  const d = { label: String(label).trim(), base, key, note, inferred: !n, at: null, check: '' };
+  if (n) {
+    d.at = n.at || null;
+    d.check = n.check || '';
+    if (n.ref) return Object.assign(d, { kind: 'ref', ref: n.ref, title: n.ref });
+    if (n.road) return Object.assign(d, { kind: 'road', road: n.road, title: n.road });
+    return Object.assign(d, { kind: 'place', queries: n.place || [base], title: n.title || (n.place ? n.place[0] : base), area: !!n.area });
+  }
+  if (/^M\d{1,2}$/i.test(base)) return Object.assign(d, { kind: 'ref', ref: base.toUpperCase(), title: base.toUpperCase() });
+  if (ROAD_END.test(base)) {
+    const words = base.split(' ');
+    let district = '';
+    if (words.length > 1 && /^[IVXL]+\.$/.test(words[0])) district = words.shift();
+    const parts = words.map(w => {
+      const lw = w.toLowerCase();
+      if (lw === 'u.') return 'utca';
+      if (lw === 'krt.') return 'körút';
+      return w;
+    });
+    const pattern = '^' + parts.map(w => /^[^\s.]{1,3}\.$/.test(w) ? escapeRe(w.slice(0, -1)) + '[^ ]*' : escapeRe(w)).join(' ') + '$';
+    return Object.assign(d, { kind: 'road', pattern, title: parts.join(' '), check: district ? `Read as a road in district ${district}` : '' });
+  }
+  return Object.assign(d, { kind: 'place', queries: [base + ', Budapest', base], title: base, area: false });
+}
+
+/* =====================================================================
+   3. Geometry
+   ===================================================================== */
+
+function dist(a, b) {
+  const k = Math.PI / 180;
+  const x = (b[1] - a[1]) * k * Math.cos(((a[0] + b[0]) / 2) * k);
+  const y = (b[0] - a[0]) * k;
+  return Math.sqrt(x * x + y * y) * 6371000;
+}
+
+// Groups ways that share nodes into connected stretches. Ends closer than `joinGap`
+// metres are joined too, so a street split by a small square still counts as one.
+function buildComponents(ways, joinGap = 60) {
+  const coord = new Map(), adj = new Map(), parent = new Map();
+  const find = x => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+  const union = (a, b) => { a = find(a); b = find(b); if (a !== b) parent.set(a, b); };
+  const link = (a, b) => { const d = dist(coord.get(a), coord.get(b)); adj.get(a).push([b, d]); adj.get(b).push([a, d]); union(a, b); };
+  for (const w of ways) {
+    const g = (w.geometry || []);
+    const useIds = Array.isArray(w.nodes) && w.nodes.length === g.length;
+    let prev = null;
+    for (let i = 0; i < g.length; i++) {
+      if (!g[i]) { prev = null; continue; }
+      const id = useIds ? String(w.nodes[i]) : g[i].lat.toFixed(7) + ',' + g[i].lon.toFixed(7);
+      if (!coord.has(id)) { coord.set(id, [g[i].lat, g[i].lon]); adj.set(id, []); parent.set(id, id); }
+      if (prev !== null && prev !== id) link(prev, id);
+      prev = id;
+    }
+  }
+  const ends = [...coord.keys()].filter(id => adj.get(id).length <= 1);
+  for (let i = 0; i < ends.length; i++) {
+    for (let j = i + 1; j < ends.length; j++) {
+      const a = ends[i], b = ends[j];
+      if (find(a) !== find(b) && dist(coord.get(a), coord.get(b)) < joinGap) link(a, b);
+    }
+  }
+  const groups = new Map();
+  for (const id of coord.keys()) {
+    const r = find(id);
+    if (!groups.has(r)) groups.set(r, []);
+    groups.get(r).push(id);
+  }
+  return [...groups.values()].map(ids => {
+    let s = 90, w = 180, n = -90, e = -180;
+    for (const id of ids) { const p = coord.get(id); s = Math.min(s, p[0]); n = Math.max(n, p[0]); w = Math.min(w, p[1]); e = Math.max(e, p[1]); }
+    return { ids, idSet: new Set(ids), coord, adj, bb: { s, w, n, e } };
+  });
+}
+
+function nearestNode(comp, pt) {
+  let best = { id: null, d: Infinity };
+  for (const id of comp.ids) {
+    const d = dist(pt, comp.coord.get(id));
+    if (d < best.d) best = { id, d };
+  }
+  return best;
+}
+
+function bbGap(a, b) {
+  const lat = Math.max(0, a.s - b.n, b.s - a.n);
+  const lon = Math.max(0, a.w - b.e, b.w - a.e);
+  return dist([0, 0], [lat, lon * Math.cos(((a.s + a.n) / 2) * Math.PI / 180)]);
+}
+
+function compDistance(a, b) {
+  const shared = [];
+  for (const id of a.ids) if (b.idSet.has(id)) shared.push(id);
+  if (shared.length) return { d: 0, shared, a: shared[0], b: shared[0] };
+  const best = { d: Infinity, shared, a: null, b: null };
+  if (bbGap(a.bb, b.bb) > 30000) return Object.assign(best, { d: bbGap(a.bb, b.bb) });
+  for (const ia of a.ids) {
+    const pa = a.coord.get(ia);
+    for (const ib of b.ids) {
+      const d = dist(pa, b.coord.get(ib));
+      if (d < best.d) { best.d = d; best.a = ia; best.b = ib; }
+    }
+  }
+  return best;
+}
+
+function shortestPath(comp, from, to) {
+  if (from === to) return [comp.coord.get(from)];
+  const best = new Map([[from, 0]]), prev = new Map(), heap = [[0, from]];
+  const push = item => {
+    heap.push(item);
+    let i = heap.length - 1;
+    while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; }
+  };
+  const pop = () => {
+    const top = heap[0], last = heap.pop();
+    if (heap.length) {
+      heap[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1, r = l + 1;
+        let m = i;
+        if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+        if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+        if (m === i) break;
+        [heap[m], heap[i]] = [heap[i], heap[m]]; i = m;
+      }
+    }
+    return top;
+  };
+  while (heap.length) {
+    const [d, u] = pop();
+    if (u === to) break;
+    if (d > best.get(u)) continue;
+    for (const [v, w] of comp.adj.get(u)) {
+      if (!comp.idSet.has(v)) continue;
+      const nd = d + w;
+      if (nd < (best.has(v) ? best.get(v) : Infinity)) { best.set(v, nd); prev.set(v, u); push([nd, v]); }
+    }
+  }
+  if (!best.has(to)) return null;
+  const path = [];
+  for (let c = to; c !== undefined; c = prev.get(c)) path.push(comp.coord.get(c));
+  return path.reverse();
+}
+
+function lineLength(line) { let m = 0; for (let i = 1; i < line.length; i++) m += dist(line[i - 1], line[i]); return m; }
+
+function pointAlong(line, frac) {
+  if (line.length === 1) return line[0];
+  const half = lineLength(line) * frac;
+  let run = 0;
+  for (let i = 1; i < line.length; i++) {
+    const seg = dist(line[i - 1], line[i]);
+    if (run + seg >= half) {
+      const t = seg ? (half - run) / seg : 0;
+      return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t];
+    }
+    run += seg;
+  }
+  return line[line.length - 1];
+}
+
+// Douglas-Peucker in metres, to keep saved data small.
+function simplify(line, tol = 4) {
+  if (line.length < 3) return line.map(roundPt);
+  const k = Math.cos(line[0][0] * Math.PI / 180) * 111320, kl = 110540;
+  const xy = line.map(p => [p[1] * k, p[0] * kl]);
+  const keep = new Uint8Array(line.length); keep[0] = keep[line.length - 1] = 1;
+  const stack = [[0, line.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    let md = 0, mi = -1;
+    const [ax, ay] = xy[a], [bx, by] = xy[b], dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+    for (let i = a + 1; i < b; i++) {
+      const [px, py] = xy[i];
+      let t = len2 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0;
+      t = Math.max(0, Math.min(1, t));
+      const ex = ax + t * dx - px, ey = ay + t * dy - py, d = Math.sqrt(ex * ex + ey * ey);
+      if (d > md) { md = d; mi = i; }
+    }
+    if (md > tol && mi > 0) { keep[mi] = 1; stack.push([a, mi], [mi, b]); }
+  }
+  return line.filter((_, i) => keep[i]).map(roundPt);
+}
+const roundPt = p => [Math.round(p[0] * 1e5) / 1e5, Math.round(p[1] * 1e5) / 1e5];
+
+/* =====================================================================
+   4. Lookups (polite: one request per second per service, results saved)
+   ===================================================================== */
+
+const SERVICES = {
+  nominatim: 'https://nominatim.openstreetmap.org',
+  overpass: 'https://overpass-api.de/api/interpreter',
+  osrm: 'https://router.project-osrm.org'
+};
+const GAP_MS = 1100;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const chains = {}, lastCall = {};
+
+class ServiceError extends Error {
+  constructor(service, status) { super(`${service} ${status}`); this.service = service; this.status = status; }
+}
+
+function throttled(service, fn) {
+  const prev = chains[service] || Promise.resolve();
+  const next = prev.catch(() => {}).then(async () => {
+    const wait = (lastCall[service] || 0) + GAP_MS - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastCall[service] = Date.now();
+    return fn();
+  });
+  chains[service] = next;
+  return next;
+}
+
+async function callService(service, url, init = {}, timeout = 30000) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let res;
+    try {
+      res = await throttled(service, async () => {
+        const ctl = new AbortController();
+        const t = setTimeout(() => ctl.abort(), timeout);
+        try { return await fetch(url, Object.assign({}, init, { signal: ctl.signal })); } finally { clearTimeout(t); }
+      });
+    } catch (e) {
+      if (attempt === 0) { await sleep(2500); continue; }
+      throw new ServiceError(service, 'offline');
+    }
+    if (res.ok) return res.json();
+    if (attempt === 0 && [429, 502, 503, 504].includes(res.status)) { await sleep(4000); continue; }
+    throw new ServiceError(service, res.status);
+  }
+  throw new ServiceError(service, 'failed');
+}
+
+const store = {
+  get(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+  keys() { try { return Object.keys(localStorage).filter(k => k.startsWith('cer:')); } catch (e) { return []; } },
+  clear() { for (const k of this.keys()) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } } }
+};
+
+async function geocode(q) {
+  const b = REGION.box;
+  const key = `cer:nom:${b.s},${b.w},${b.n},${b.e}:${q}`;
+  const hit = store.get(key);
+  if (hit) return hit;
+  const url = `${SERVICES.nominatim}/search?format=jsonv2&limit=5&accept-language=hu&countrycodes=hu&bounded=1` +
+    `&viewbox=${b.w},${b.n},${b.e},${b.s}&q=${encodeURIComponent(q)}`;
+  const res = await callService('nominatim', url);
+  const slim = (Array.isArray(res) ? res : []).map(r => ({
+    lat: +r.lat, lon: +r.lon, name: r.name || '', display: r.display_name || '',
+    type: r.addresstype || r.type || '', cls: r.category || r.class || ''
+  }));
+  store.set(key, slim);
+  return slim;
+}
+
+const EXCLUDED = '^(footway|cycleway|path|steps|pedestrian|track|bridleway|construction|proposed|platform|corridor|elevator|bus_guideway|raceway)$';
+const qlStr = s => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+const uniq = a => [...new Set(a)];
+
+async function fetchRoads(entries) {
+  const names = [], refs = [];
+  for (const d of entries) {
+    if (d.kind === 'road') names.push(d.road ? escapeRe(d.road) : d.pattern.slice(1, -1));
+    if (d.kind === 'ref') refs.push(escapeRe(d.ref));
+  }
+  if (!names.length && !refs.length) return [];
+  const b = REGION.box, bb = `${b.s},${b.w},${b.n},${b.e}`;
+  const parts = [];
+  if (names.length) parts.push(`way["highway"]["highway"!~"${EXCLUDED}"]["name"~"${qlStr('^(' + uniq(names).join('|') + ')$')}"](${bb});`);
+  if (refs.length) parts.push(`way["highway"~"^(motorway|trunk|primary)$"]["ref"~"${qlStr('(^|;)(' + uniq(refs).join('|') + ')(;|$)')}"](${bb});`);
+  const q = `[out:json][timeout:60];(${parts.join('')});out geom;`;
+  const res = await callService('overpass', SERVICES.overpass, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+    body: 'data=' + encodeURIComponent(q)
+  }, 80000);
+  return (res.elements || []).filter(e => e.type === 'way' && Array.isArray(e.geometry));
+}
+
+function waysFor(d, ways) {
+  if (d.kind === 'ref') return ways.filter(w => String((w.tags && w.tags.ref) || '').split(';').map(s => s.trim()).includes(d.ref));
+  if (d.road) return ways.filter(w => w.tags && w.tags.name === d.road);
+  const re = new RegExp(d.pattern);
+  return ways.filter(w => w.tags && re.test(w.tags.name || ''));
+}
+
+async function osrm(a, b) {
+  const url = `${SERVICES.osrm}/route/v1/driving/${a[1].toFixed(6)},${a[0].toFixed(6)};${b[1].toFixed(6)},${b[0].toFixed(6)}` +
+    `?alternatives=true&overview=full&geometries=geojson`;
+  const res = await callService('osrm', url);
+  if (!res || res.code !== 'Ok' || !res.routes || !res.routes.length) throw new ServiceError('osrm', 'no route');
+  return res.routes.map(r => ({ line: r.geometry.coordinates.map(c => [c[1], c[0]]), m: r.distance }));
+}
+
+/* =====================================================================
+   5. Turning a route into points, stretches and suggested paths
+   ===================================================================== */
+
+const AREA_TYPES = new Set(['suburb', 'quarter', 'neighbourhood', 'city_district', 'district', 'borough', 'town', 'village', 'city', 'hamlet', 'residential', 'municipality']);
+
+function hash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+
+function signature(route) {
+  const parsed = parseRoute(route.text);
+  return hash(JSON.stringify({ v: DATA_VERSION, t: route.text, d: parsed.labels.map(describe), b: REGION.box, s: REGION.start }));
+}
+
+let startCache = null;
+async function resolveStart() {
+  if (startCache) return startCache;
+  const st = REGION.start;
+  const flags = st.check ? [{ lvl: 'warn', text: st.check }] : [];
+  if (st.at) return (startCache = { pt: st.at, flags: flags.concat({ lvl: 'info', text: 'Placed by hand.' }) });
+  for (let i = 0; i < st.queries.length; i++) {
+    const rs = await geocode(st.queries[i]);
+    if (rs.length) {
+      if (i > 0) flags.push({ lvl: 'warn', text: 'House number not found; the marker is on the street, not at the building.' });
+      return (startCache = { pt: [rs[0].lat, rs[0].lon], flags });
+    }
+  }
+  return (startCache = { pt: null, flags: flags.concat({ lvl: 'error', text: 'Exam start address not found.' }) });
+}
+
+async function resolvePlace(d) {
+  if (d.at) return { pt: d.at, area: !!d.area, flags: [{ lvl: 'info', text: 'Placed by hand.' }] };
+  const wanted = fold(d.title).split(/[\s,-]+/)[0];
+  for (const q of d.queries) {
+    const rs = await geocode(q);
+    if (!rs.length) continue;
+    const r = rs[0];
+    const area = !!d.area || AREA_TYPES.has(r.type);
+    const flags = [];
+    const shown = r.name || r.display.split(',')[0];
+    if (wanted && !fold(r.name + ' ' + r.display).includes(wanted)) flags.push({ lvl: 'warn', text: `Closest match is “${shown}”. Check the marker.` });
+    if (!area) {
+      const others = rs.slice(1).filter(o => fold(o.name).includes(wanted) && dist([r.lat, r.lon], [o.lat, o.lon]) > 1500);
+      if (others.length) flags.push({ lvl: 'warn', text: `${others.length + 1} places with this name are in the area; the first match was used.` });
+    }
+    if (area) flags.push({ lvl: 'info', text: 'An area, not a single spot. The marker shows its centre; the route only has to pass through it.' });
+    return { pt: [r.lat, r.lon], area, flags, match: shown };
+  }
+  return { pt: null, area: !!d.area, flags: [{ lvl: 'error', text: 'Not found in OpenStreetMap inside the search area.' }] };
+}
+
+async function resolveRoute(route, tick = () => {}) {
+  const parsed = parseRoute(route.text);
+  const wps = parsed.labels.map(describe);
+
+  tick('Finding the exam start');
+  const start = await resolveStart();
+  const S = start.pt;
+
+  const places = new Map();
+  for (const d of wps) {
+    if (d.kind === 'place' && !places.has(d.key)) { tick(`Finding ${d.title}`); places.set(d.key, await resolvePlace(d)); }
+  }
+
+  const roadDefs = wps.filter(d => d.kind !== 'place');
+  let ways = [];
+  if (roadDefs.length) { tick('Loading road shapes'); ways = await fetchRoads(roadDefs); }
+  const comps = new Map();
+  for (const d of roadDefs) if (!comps.has(d.key)) comps.set(d.key, buildComponents(waysFor(d, ways)));
+
+  const nodes = wps.map((d, i) => {
+    const flags = [];
+    if (d.inferred) flags.push({ lvl: 'warn', text: `Not in the name list, so it was read automatically as a ${d.kind === 'place' ? 'place' : 'road'}.` });
+    if (d.check) flags.push({ lvl: 'warn', text: d.check });
+    if (d.kind === 'place') {
+      const p = places.get(d.key);
+      return { d, i, flags: flags.concat(p.flags), pt: p.pt, area: p.area, match: p.match };
+    }
+    const cs = comps.get(d.key) || [];
+    if (!cs.length) flags.push({ lvl: 'error', text: `No road called “${d.title}” found inside the search area.` });
+    return { d, i, flags, comps: cs, comp: null };
+  });
+
+  // Pick, for each road, the stretch of that name nearest to its neighbours in the list.
+  const neighbour = j => (j < 0 || j >= nodes.length) ? { pt: S } : nodes[j];
+  for (const n of nodes) {
+    if (!n.comps || !n.comps.length) continue;
+    let best = null;
+    for (const c of n.comps) {
+      let s = 0;
+      for (const m of [neighbour(n.i - 1), neighbour(n.i + 1)]) {
+        if (m.pt) s += nearestNode(c, m.pt).d;
+        else if (m.comps && m.comps.length) s += Math.min(...m.comps.map(mc => compDistance(c, mc).d));
+      }
+      if (!best || s < best.s) best = { c, s };
+    }
+    n.comp = best.c;
+    if (n.comps.length > 1) n.flags.push({ lvl: 'info', text: `${n.comps.length} separate roads carry this name in the search area; the one nearest its neighbours in the list was used.` });
+  }
+
+  // Where each road is joined and left.
+  let lastPt = S;
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (n.d.kind === 'place') { if (n.pt) lastPt = n.pt; continue; }
+    if (!n.comp) continue;
+    const p = i > 0 ? nodes[i - 1] : null;
+    if (p && p.comp) {
+      const cd = compDistance(p.comp, n.comp);
+      if (cd.shared.length) {
+        const ref = p.entryId ? p.comp.coord.get(p.entryId) : (lastPt || n.comp.coord.get(cd.shared[0]));
+        let bestId = cd.shared[0], bd = Infinity;
+        for (const id of cd.shared) { const dd = dist(ref, n.comp.coord.get(id)); if (dd < bd) { bd = dd; bestId = id; } }
+        p.exitId = bestId; n.entryId = bestId;
+      } else if (cd.a) {
+        p.exitId = cd.a; n.entryId = cd.b;
+        if (cd.d > 40) n.flags.push({ lvl: 'warn', text: `Does not meet ${p.d.title} directly in OpenStreetMap (about ${Math.round(cd.d)} m apart), so the turn is approximate.` });
+      }
+    } else if (lastPt) {
+      n.entryId = nearestNode(n.comp, lastPt).id;
+    }
+    if (n.entryId) lastPt = n.comp.coord.get(n.entryId);
+  }
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (!n.comp) continue;
+    if (!n.exitId) {
+      let target = null;
+      for (let j = i + 1; j < nodes.length && !target; j++) {
+        const q = nodes[j];
+        if (q.d.kind === 'place' && q.pt) target = q.pt;
+        else if (q.comp) { const cd = compDistance(n.comp, q.comp); if (cd.a) target = n.comp.coord.get(cd.a); }
+      }
+      if (!target) target = S;
+      if (target) n.exitId = nearestNode(n.comp, target).id;
+    }
+    if (!n.entryId) n.entryId = n.exitId;
+    if (!n.exitId) n.exitId = n.entryId;
+  }
+
+  for (const n of nodes) {
+    if (!n.comp || !n.entryId || !n.exitId) continue;
+    const path = shortestPath(n.comp, n.entryId, n.exitId) || [n.comp.coord.get(n.entryId)];
+    n.stretch = path;
+    n.entry = path[0];
+    n.exit = path[path.length - 1];
+    if (path.length === 1) {
+      const atEnd = n.i === 0 || n.i === nodes.length - 1;
+      n.flags.push(atEnd
+        ? { lvl: 'info', text: 'The drive joins or leaves this road right at the exam start, so no stretch is drawn.' }
+        : { lvl: 'warn', text: 'The turn onto and off this road fall on the same spot, so no stretch is drawn.' });
+    }
+  }
+  for (const n of nodes) if (n.d.kind === 'place' && n.pt) { n.entry = n.exit = n.pt; }
+
+  // Number markers: places sit on their spot; a road's number sits along its stretch,
+  // moved off the middle when another number is already close by.
+  const placed = [];
+  for (const n of nodes) if (n.d.kind === 'place' && n.pt) placed.push(n.pt);
+  if (S) placed.push(S);
+  for (const n of nodes) {
+    if (!n.stretch) continue;
+    let pick = null;
+    for (const f of [0.5, 0.3, 0.7, 0.15, 0.85]) {
+      const c = pointAlong(n.stretch, f);
+      if (placed.every(q => dist(q, c) > 120)) { pick = c; break; }
+    }
+    n.pt = pick || pointAlong(n.stretch, 0.5);
+    placed.push(n.pt);
+  }
+
+  // Suggested connections between consecutive anchors.
+  const anchors = [];
+  if (S) anchors.push({ out: S, in: S, label: 'start', idx: -1 });
+  for (const n of nodes) if (n.entry) anchors.push({ out: n.exit, in: n.entry, label: n.i + 1, idx: n.i });
+  if (S) anchors.push({ out: S, in: S, label: 'start', idx: nodes.length });
+  const legs = [];
+  for (let k = 0; k + 1 < anchors.length; k++) {
+    const a = anchors[k].out, b = anchors[k + 1].in;
+    const touchesStart = anchors[k].label === 'start' || anchors[k + 1].label === 'start';
+    const skips = [];
+    for (let j = anchors[k].idx + 1; j < anchors[k + 1].idx; j++) skips.push(j + 1);
+    if (!skips.length && dist(a, b) < (touchesStart ? 120 : 40)) continue;
+    const leg = { from: anchors[k].label, to: anchors[k + 1].label, main: [roundPt(a), roundPt(b)], alts: [], km: null, straight: false, skips };
+    tick(`Connecting ${anchors[k].label} to ${anchors[k + 1].label}`);
+    try {
+      const rs = await osrm(a, b);
+      leg.main = simplify(rs[0].line);
+      leg.alts = rs.slice(1).map(r => simplify(r.line));
+      leg.km = Math.round(rs[0].m / 100) / 10;
+    } catch (e) {
+      leg.straight = true;
+    }
+    legs.push(leg);
+  }
+
+  return {
+    sig: signature(route), id: route.id, outside: parsed.outside, made: new Date().toISOString(),
+    start: { pt: S ? roundPt(S) : null, flags: start.flags },
+    points: nodes.map(n => ({
+      n: n.i + 1, label: n.d.label, title: n.d.title, note: n.d.note,
+      kind: n.d.kind === 'place' ? (n.area ? 'area' : 'place') : 'road',
+      at: n.pt ? roundPt(n.pt) : null,
+      stretch: n.stretch && n.stretch.length > 1 ? simplify(n.stretch, 2) : null,
+      match: n.match || '', flags: n.flags
+    })),
+    legs
+  };
+}
+
+/* =====================================================================
+   6. Interface
+   ===================================================================== */
+
+if (typeof document !== 'undefined' && typeof L !== 'undefined') (function app() {
+  const $ = id => document.getElementById(id);
+  const el = {
+    routeBtn: $('routeBtn'), routeBtnId: $('routeBtnId'), routeBtnHint: $('routeBtnHint'), routeBtnRegion: $('routeBtnRegion'),
+    aboutBtn: $('aboutBtn'), picker: $('picker'), about: $('about'), routeList: $('routeList'),
+    sheet: $('sheet'), sheetHead: $('sheetHead'), sheetId: $('sheetId'), sheetTag: $('sheetTag'), sheetSum: $('sheetSum'),
+    listed: $('listed'), cats: $('cats'), points: $('points'), alt: $('altToggle'), status: $('status'),
+    dataState: $('dataState'), prepAll: $('prepAll'), download: $('download'), clearCache: $('clearCache'), srcNote: $('srcNote')
+  };
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const wide = () => window.matchMedia('(min-width: 900px)').matches;
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const slug = id => id.replace(/[^A-Za-z0-9]+/g, '-');
+
+  let baked = {};
+  let current = null, shown = null, token = 0;
+  const markers = new Map();
+
+  el.routeBtnRegion.textContent = REGION.name;
+  el.srcNote.textContent = REGION.source;
+
+  // Map
+  const map = L.map('map', { zoomControl: false, preferCanvas: false });
+  L.control.zoom({ position: 'bottomright' }).addTo(map);
+  map.attributionControl.setPosition('bottomright');
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(map);
+  map.attributionControl.addAttribution('Paths: <a href="https://project-osrm.org/">OSRM</a>');
+  map.setView([47.42, 19.07], 12);
+  const altLayer = L.layerGroup().addTo(map);
+  const lineLayer = L.layerGroup().addTo(map);
+  const markerLayer = L.layerGroup().addTo(map);
+
+  // Status chip
+  function status(text, opts = {}) {
+    if (!text) { el.status.hidden = true; el.status.innerHTML = ''; return; }
+    el.status.hidden = false;
+    el.status.classList.toggle('is-error', !!opts.error);
+    el.status.innerHTML = (opts.busy ? '<span class="spinner" aria-hidden="true"></span>' : '') + `<span>${esc(text)}</span>` +
+      (opts.retry ? '<button type="button" id="retryBtn">Try again</button>' : '');
+    if (opts.retry) $('retryBtn').addEventListener('click', opts.retry);
+  }
+
+  // Sheet
+  function setSheet(open) {
+    if (wide()) open = true;
+    el.sheet.classList.toggle('is-open', open);
+    el.sheetHead.setAttribute('aria-expanded', String(open));
+  }
+  el.sheetHead.addEventListener('click', () => { if (!wide()) setSheet(!el.sheet.classList.contains('is-open')); });
+
+  // Route picker
+  function renderPicker() {
+    el.routeList.innerHTML = ROUTES.map(r => {
+      const p = parseRoute(r.text);
+      return `<li><button type="button" class="route-opt" data-id="${esc(r.id)}" aria-current="${r.id === current}">
+        <span class="plate">${esc(r.id.split('/').pop())}</span>
+        <span class="txt"><b>${esc(r.id)}${p.outside ? ', outside built-up area' : ''}</b>${esc(p.labels.join(', '))}</span>
+        <svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+      </button></li>`;
+    }).join('');
+  }
+  el.routeList.addEventListener('click', e => {
+    const b = e.target.closest('.route-opt');
+    if (!b) return;
+    el.picker.close();
+    location.hash = slug(b.dataset.id);
+  });
+  el.routeBtn.addEventListener('click', () => { renderPicker(); el.picker.showModal(); const cur = el.routeList.querySelector('[aria-current="true"]'); if (cur) cur.focus(); });
+  el.aboutBtn.addEventListener('click', () => { updateDataState(); el.about.showModal(); });
+  for (const d of [el.picker, el.about]) {
+    d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
+  }
+
+  // Choosing a route
+  function routeFromHash() {
+    const h = decodeURIComponent(location.hash.slice(1));
+    return ROUTES.find(r => slug(r.id) === h) || null;
+  }
+  window.addEventListener('hashchange', () => { const r = routeFromHash(); if (r) select(r); });
+
+  function cached(route) {
+    const sig = signature(route);
+    if (baked[route.id] && baked[route.id].sig === sig) return baked[route.id];
+    const local = store.get('cer:route:' + route.id);
+    return local && local.sig === sig ? local : null;
+  }
+
+  async function load(route, tick) {
+    const hit = cached(route);
+    if (hit) return hit;
+    const res = await resolveRoute(route, tick);
+    store.set('cer:route:' + route.id, res);
+    return res;
+  }
+
+  async function select(route) {
+    current = route.id;
+    store.set('cer:last', route.id);
+    const p = parseRoute(route.text);
+    el.routeBtnId.textContent = route.id.split('/').pop();
+    el.routeBtnHint.textContent = route.id;
+    el.sheetId.textContent = route.id;
+    el.sheetTag.hidden = !p.outside;
+    el.listed.textContent = p.labels.join(' — ');
+    el.cats.textContent = `Categories: ${route.categories}`;
+    el.sheetSum.textContent = `${p.labels.length} points`;
+    el.points.innerHTML = '';
+    altLayer.clearLayers(); lineLayer.clearLayers(); markerLayer.clearLayers(); markers.clear();
+    const my = ++token;
+    if (!cached(route)) status('Looking up this route. The first time takes a few seconds.', { busy: true });
+    try {
+      const res = await load(route, msg => { if (my === token) status(msg, { busy: true }); });
+      if (my !== token) return;
+      status('');
+      show(res);
+    } catch (e) {
+      if (my !== token) return;
+      const who = e && e.service ? { nominatim: 'the place search', overpass: 'the road shape service', osrm: 'the route planner' }[e.service] : 'a map service';
+      status(`Could not reach ${who}. Check the connection, then try again.`, { error: true, retry: () => select(route) });
+    }
+  }
+
+  function flagLevel(flags) {
+    if (flags.some(f => f.lvl === 'error')) return 'error';
+    if (flags.some(f => f.lvl === 'warn')) return 'warn';
+    return '';
+  }
+  const kindText = { road: 'Road to drive along', place: 'Place to pass', area: 'Area to pass through' };
+
+  function pointPopup(pt) {
+    const flags = pt.flags.map(f => `<p class="${f.lvl}">${esc(f.text)}</p>`).join('');
+    const listedAs = fold(pt.label) !== fold(pt.title) ? `<p class="small">Listed as “${esc(pt.label)}”${pt.note ? ` (${esc(pt.note)})` : ''}</p>` : (pt.note ? `<p class="small">${esc(pt.note)}</p>` : '');
+    const match = pt.match && fold(pt.match) !== fold(pt.title) ? `<p class="small">Matched in OpenStreetMap: ${esc(pt.match)}</p>` : '';
+    const where = pt.at ? `<p class="small">${pt.at[0].toFixed(5)}, ${pt.at[1].toFixed(5)}<br><a href="https://www.openstreetmap.org/?mlat=${pt.at[0]}&amp;mlon=${pt.at[1]}#map=17/${pt.at[0]}/${pt.at[1]}" target="_blank" rel="noopener">Open in OpenStreetMap</a></p>` : '';
+    return `<div class="pop"><div class="pop-head"><span class="badge">${pt.n}</span><div><strong>${esc(pt.title)}</strong><span class="pop-kind">${kindText[pt.kind]}</span></div></div>${listedAs}${match}${flags}${where}</div>`;
+  }
+  function legPopup(leg, alt) {
+    const name = x => x === 'start' ? 'the exam start' : `point ${x}`;
+    const km = leg.km ? `, about ${leg.km} km` : '';
+    return `<div class="pop"><strong>${alt ? 'Another possible way' : 'Suggested path, not official'}</strong>` +
+      `<p>From ${name(leg.from)} to ${name(leg.to)}${alt ? '' : km}.</p>` +
+      (leg.straight ? '<p class="warn">The route planner did not answer, so a straight line is shown.</p>' : '') +
+      (leg.skips && leg.skips.length ? `<p class="warn">Skips point ${leg.skips.join(', ')}, which could not be placed.</p>` : '') +
+      '<p class="small">The examiner may take any path between the mandatory points.</p></div>';
+  }
+
+  function show(res) {
+    shown = res;
+    altLayer.clearLayers(); lineLayer.clearLayers(); markerLayer.clearLayers(); markers.clear();
+    const bounds = [];
+    for (const leg of res.legs) {
+      for (const a of leg.alts) L.polyline(a, { className: 'ln-alt' }).bindPopup(legPopup(leg, true)).addTo(altLayer);
+      L.polyline(leg.main, { className: 'ln-suggest' + (leg.straight ? ' ln-straight' : '') }).bindPopup(legPopup(leg, false)).addTo(lineLayer);
+      bounds.push(...leg.main);
+    }
+    for (const pt of res.points) {
+      if (!pt.stretch) continue;
+      L.polyline(pt.stretch, { className: 'ln-casing', interactive: false }).addTo(lineLayer);
+      L.polyline(pt.stretch, { className: 'ln-required' }).bindPopup(pointPopup(pt)).addTo(lineLayer);
+      bounds.push(...pt.stretch);
+    }
+    if (res.start.pt) {
+      L.marker(res.start.pt, {
+        icon: L.divIcon({ className: 'pt-icon', html: '<span class="pin pin-start">S</span>', iconSize: [32, 32], iconAnchor: [16, 16], popupAnchor: [0, -16] }),
+        title: 'Exam start', keyboard: true, zIndexOffset: -100
+      }).bindPopup(`<div class="pop"><strong>Exam start</strong><p class="small">Listed as “${esc(REGION.start.sheetText)}”</p>${res.start.flags.map(f => `<p class="${f.lvl}">${esc(f.text)}</p>`).join('')}</div>`).addTo(markerLayer);
+      bounds.push(res.start.pt);
+    }
+    // Points that land on the same spot (a loop that starts and ends on one street) share one pin.
+    const groups = [];
+    for (const pt of res.points) {
+      if (!pt.at) continue;
+      const g = groups.find(x => dist(x.at, pt.at) < 60);
+      if (g) g.pts.push(pt); else groups.push({ at: pt.at, pts: [pt] });
+    }
+    for (const g of groups) {
+      const lvl = g.pts.some(p => flagLevel(p.flags));
+      const label = g.pts.map(p => p.n).join(',');
+      const cls = 'pin' + (g.pts.every(p => p.kind === 'area') ? ' is-area' : '') + (lvl ? ' is-flagged' : '') + (g.pts.length > 1 ? ' is-multi' : '');
+      const w = g.pts.length > 1 ? 22 + label.length * 9 : 36;
+      const m = L.marker(g.at, {
+        icon: L.divIcon({ className: 'pt-icon', html: `<span class="${cls}">${label}</span>`, iconSize: [w, 36], iconAnchor: [w / 2, 18], popupAnchor: [0, -18] }),
+        title: g.pts.map(p => `${p.n}. ${p.title}`).join('; '), keyboard: true, riseOnHover: true
+      }).bindPopup(g.pts.map(pointPopup).join('<hr class="pop-sep">')).addTo(markerLayer);
+      m.on('popupopen', () => activate(g.pts.map(p => p.n), false));
+      m.on('popupclose', () => activate([], false));
+      for (const p of g.pts) markers.set(p.n, m);
+      bounds.push(g.at);
+    }
+    toggleAlts();
+    renderPoints(res);
+    if (bounds.length) fit(bounds);
+  }
+
+  function fit(points) {
+    const top = el.status.hidden ? 120 : 160;
+    const opts = wide() ? { paddingTopLeft: [40, top], paddingBottomRight: [60, 40] } : { paddingTopLeft: [24, top], paddingBottomRight: [24, 24] };
+    map.fitBounds(L.latLngBounds(points), Object.assign(opts, { animate: !reduceMotion, maxZoom: 16 }));
+  }
+
+  function renderPoints(res) {
+    const checks = res.points.filter(p => flagLevel(p.flags)).length + (flagLevel(res.start.flags) === 'error' ? 1 : 0);
+    el.sheetSum.innerHTML = `${res.points.length} points` + (checks ? `, <span class="chk">${checks} to check</span>` : '');
+    el.points.innerHTML = res.points.map(pt => {
+      const lvl = flagLevel(pt.flags);
+      const sub = kindText[pt.kind] + (fold(pt.label) !== fold(pt.title) ? `, listed as “${esc(pt.label)}”` : '') + (pt.note ? ` (${esc(pt.note)})` : '');
+      const problems = pt.flags.filter(f => f.lvl !== 'info');
+      return `<li><button type="button" class="pt-row" data-n="${pt.n}" aria-current="false">
+          <span class="badge${pt.at ? '' : ' is-unplaced'}">${pt.n}</span>
+          <span class="pt-text"><span class="pt-title">${esc(pt.title)}</span><span class="pt-sub">${sub}</span></span>
+        </button>${problems.length ? `<ul class="pt-flags">${problems.map(f => `<li class="${f.lvl}">${esc(f.text)}</li>`).join('')}</ul>` : ''}</li>`;
+    }).join('');
+    if (!res.points.length) el.points.innerHTML = '<li class="empty">This route has no points. Check its line in the data.</li>';
+  }
+
+  el.points.addEventListener('click', e => {
+    const b = e.target.closest('.pt-row');
+    if (!b || !shown) return;
+    const n = +b.dataset.n;
+    const pt = shown.points.find(p => p.n === n);
+    if (!pt || !pt.at) { activate([n], true); return; }
+    if (!wide()) setSheet(false);
+    map.flyTo(pt.at, Math.max(map.getZoom(), 15), { animate: !reduceMotion, duration: .6 });
+    const m = markers.get(n);
+    if (m) setTimeout(() => m.openPopup(), reduceMotion ? 0 : 650);
+  });
+
+  function activate(ns, scroll) {
+    for (const b of el.points.querySelectorAll('.pt-row')) b.setAttribute('aria-current', String(ns.includes(+b.dataset.n)));
+    for (const m of new Set(markers.values())) { const pin = m.getElement() && m.getElement().querySelector('.pin'); if (pin) pin.classList.remove('is-active'); }
+    for (const n of ns) { const m = markers.get(n); const pin = m && m.getElement() && m.getElement().querySelector('.pin'); if (pin) pin.classList.add('is-active'); }
+    if (scroll && ns.length) { const row = el.points.querySelector(`[data-n="${ns[0]}"]`); if (row) row.scrollIntoView({ block: 'nearest' }); }
+  }
+
+  function toggleAlts() {
+    const on = el.alt.checked;
+    if (on) { if (!map.hasLayer(altLayer)) altLayer.addTo(map); } else map.removeLayer(altLayer);
+    for (const r of document.querySelectorAll('.legend .alt-row')) r.hidden = !on;
+    store.set('cer:alts', on);
+  }
+  el.alt.addEventListener('change', toggleAlts);
+
+  // Data tools
+  function updateDataState() {
+    const ready = ROUTES.filter(r => cached(r)).length;
+    const fromFile = ROUTES.filter(r => baked[r.id] && baked[r.id].sig === signature(r)).length;
+    el.dataState.textContent = `${ready} of ${ROUTES.length} routes are ready.` + (fromFile ? ` ${fromFile} come from route-data.json.` : ' None come from a route-data.json file yet.');
+    el.download.disabled = ready === 0;
+  }
+  el.prepAll.addEventListener('click', async () => {
+    el.prepAll.disabled = true;
+    try {
+      for (let i = 0; i < ROUTES.length; i++) {
+        const r = ROUTES[i];
+        el.dataState.textContent = `Preparing ${r.id} (${i + 1} of ${ROUTES.length})`;
+        await load(r, msg => { el.dataState.textContent = `Preparing ${r.id} (${i + 1} of ${ROUTES.length}): ${msg}`; });
+      }
+      updateDataState();
+    } catch (e) {
+      el.dataState.textContent = 'A map service did not answer. Wait a minute, then tap Prepare all routes again; finished routes are kept.';
+    } finally { el.prepAll.disabled = false; }
+  });
+  el.download.addEventListener('click', () => {
+    const routes = {};
+    for (const r of ROUTES) { const c = cached(r); if (c) routes[r.id] = c; }
+    const blob = new Blob([JSON.stringify({ version: DATA_VERSION, made: new Date().toISOString(), routes })], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'route-data.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  });
+  el.clearCache.addEventListener('click', () => {
+    store.clear(); startCache = null; updateDataState();
+    el.dataState.textContent += ' Saved lookups cleared.';
+  });
+
+  // Start
+  (async function start() {
+    el.alt.checked = store.get('cer:alts') !== false;
+    setSheet(wide());
+    try {
+      const res = await fetch('route-data.json', { cache: 'no-cache' });
+      if (res.ok) { const j = await res.json(); if (j && j.routes) baked = j.routes; }
+    } catch (e) { /* no data file yet: routes are looked up instead */ }
+    const r = routeFromHash() || ROUTES.find(x => x.id === store.get('cer:last')) || ROUTES[0];
+    if (location.hash.slice(1) !== slug(r.id)) history.replaceState(null, '', '#' + slug(r.id));
+    select(r);
+  })();
+  window.matchMedia('(min-width: 900px)').addEventListener('change', () => { setSheet(wide()); map.invalidateSize(); });
+})();
+</script>
+</body>
+</html>
